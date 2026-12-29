@@ -64,6 +64,38 @@ export interface Account extends AvatarPhoto {
   firstName?: string; lastName?: string; phone?: string;
 }
 export type NotificationScope = "PrivateChats" | "GroupChats" | "ChannelChats";
+export type PrivacySettingKey =
+  | "ShowPhoneNumber"
+  | "AllowFindingByPhoneNumber"
+  | "ShowStatus"
+  | "ShowProfilePhoto"
+  | "ShowBio"
+  | "ShowLinkInForwardedMessages"
+  | "AllowCalls"
+  | "AllowChatInvites";
+export type PrivacyAudience = "Everybody" | "My contacts" | "Nobody" | "Custom";
+export interface NotificationDetail {
+  enabled: boolean;
+  showPreview: boolean;
+  pinnedMessages: boolean;
+  mentions: boolean;
+}
+export interface PrivacyState {
+  twoStep: boolean;
+  rules: Record<PrivacySettingKey, PrivacyAudience>;
+  autoDeleteSeconds: number;
+  accountTtlDays: number;
+}
+export interface ArchiveSettings {
+  archiveAndMuteUnknown: boolean;
+  keepUnmutedArchived: boolean;
+  keepFoldersArchived: boolean;
+}
+export interface StorageUsage {
+  filesSize: number;
+  fileCount: number;
+  databaseSize: number;
+}
 export interface Device {
   id: string; is_current: boolean; device_model: string; application_name: string;
   application_version: string; location: string; last_active_date: number;
@@ -419,46 +451,180 @@ export class Telegram {
     if (!this.disposed) this.publishAccount(user);
   }
 
-  async notifications(kind: NotificationScope, enabled?: boolean) {
+async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
     const scope = { "@type": "notificationSettingsScope" + kind };
-    const settings = await this.send<TdObject & { mute_for: number }>({
-      "@type": "getScopeNotificationSettings", scope,
-    });
-    if (enabled === undefined) return settings.mute_for === 0;
-    await this.send({ "@type": "setScopeNotificationSettings", scope,
-      notification_settings: { ...settings, mute_for: enabled ? 0 : 2147483647 },
-    });
-    return enabled;
+    const settings = await this.send<TdObject & {
+      mute_for: number;
+      show_preview?: boolean;
+      disable_pinned_message_notifications?: boolean;
+      disable_mention_notifications?: boolean;
+    }>({ "@type": "getScopeNotificationSettings", scope });
+    return {
+      enabled: settings.mute_for === 0,
+      showPreview: settings.show_preview !== false,
+      pinnedMessages: !settings.disable_pinned_message_notifications,
+      mentions: !settings.disable_mention_notifications,
+    };
   }
 
-  async privacyOverview() {
-    const audience = async (key: string) => {
+  async setNotificationDetail(kind: NotificationScope, patch: Partial<NotificationDetail>): Promise<NotificationDetail> {
+    const scope = { "@type": "notificationSettingsScope" + kind };
+    const settings = await this.send<TdObject & {
+      mute_for: number;
+      show_preview?: boolean;
+      disable_pinned_message_notifications?: boolean;
+      disable_mention_notifications?: boolean;
+    }>({ "@type": "getScopeNotificationSettings", scope });
+    const next = {
+      ...settings,
+      ...(patch.enabled !== undefined ? { mute_for: patch.enabled ? 0 : 2147483647 } : {}),
+      ...(patch.showPreview !== undefined ? { show_preview: patch.showPreview } : {}),
+      ...(patch.pinnedMessages !== undefined ? { disable_pinned_message_notifications: !patch.pinnedMessages } : {}),
+      ...(patch.mentions !== undefined ? { disable_mention_notifications: !patch.mentions } : {}),
+    };
+    await this.send({ "@type": "setScopeNotificationSettings", scope, notification_settings: next });
+    return {
+      enabled: next.mute_for === 0,
+      showPreview: next.show_preview !== false,
+      pinnedMessages: !next.disable_pinned_message_notifications,
+      mentions: !next.disable_mention_notifications,
+    };
+  }
+
+  async privacyState(): Promise<PrivacyState> {
+    const keys: PrivacySettingKey[] = [
+      "ShowPhoneNumber",
+      "AllowFindingByPhoneNumber",
+      "ShowStatus",
+      "ShowProfilePhoto",
+      "ShowBio",
+      "ShowLinkInForwardedMessages",
+      "AllowCalls",
+      "AllowChatInvites",
+    ];
+    const readAudience = async (key: PrivacySettingKey): Promise<[PrivacySettingKey, PrivacyAudience]> => {
       const { rules } = await this.send<TdObject & { rules: TdObject[] }>({
-        "@type": "getUserPrivacySettingRules", setting: { "@type": "userPrivacySetting" + key },
+        "@type": "getUserPrivacySettingRules",
+        setting: { "@type": "userPrivacySetting" + key },
       });
-      if (!rules.length) return "Nobody";
-      if (rules.length !== 1) return "Custom";
+      if (!rules.length) return [key, "Nobody"];
+      if (rules.length !== 1) return [key, "Custom"];
       switch (rules[0]["@type"]) {
-        case "userPrivacySettingRuleAllowAll": return "Everybody";
-        case "userPrivacySettingRuleAllowContacts": return "My contacts";
-        case "userPrivacySettingRuleRestrictAll": return "Nobody";
-        default: return "Custom";
+        case "userPrivacySettingRuleAllowAll": return [key, "Everybody"];
+        case "userPrivacySettingRuleAllowContacts": return [key, "My contacts"];
+        case "userPrivacySettingRuleRestrictAll": return [key, "Nobody"];
+        default: return [key, "Custom"];
       }
     };
-    const password = this.send<TdObject & { has_password: boolean }>({ "@type": "getPasswordState" });
-    const [state, phone, status, photo, calls] = await Promise.all([
-      password, audience("ShowPhoneNumber"), audience("ShowStatus"), audience("ShowProfilePhoto"), audience("AllowCalls"),
+    const [password, autoDelete, ttl, ...entries] = await Promise.all([
+      this.send<TdObject & { has_password: boolean }>({ "@type": "getPasswordState" }),
+      this.send<TdObject & { time: number }>({ "@type": "getDefaultMessageAutoDeleteTime" }).catch(() => ({ time: 0 })),
+      this.send<TdObject & { days: number }>({ "@type": "getAccountTtl" }).catch(() => ({ days: 180 })),
+      ...keys.map(readAudience),
     ]);
-    return [
-      ["Two-Step Verification", state.has_password ? "On" : "Off"],
-      ["Phone Number", phone], ["Last Seen & Online", status], ["Profile Photos", photo], ["Calls", calls],
-    ];
+    return {
+      twoStep: Boolean(password.has_password),
+      rules: Object.fromEntries(entries) as Record<PrivacySettingKey, PrivacyAudience>,
+      autoDeleteSeconds: Number(autoDelete.time ?? 0),
+      accountTtlDays: Number(ttl.days ?? 180),
+    };
+  }
+
+  async setPrivacyRule(key: PrivacySettingKey, value: Exclude<PrivacyAudience, "Custom">) {
+    const ruleType =
+      value === "Everybody"
+        ? "userPrivacySettingRuleAllowAll"
+        : value === "My contacts"
+          ? "userPrivacySettingRuleAllowContacts"
+          : "userPrivacySettingRuleRestrictAll";
+    await this.send({
+      "@type": "setUserPrivacySettingRules",
+      setting: { "@type": "userPrivacySetting" + key },
+      rules: { "@type": "userPrivacySettingRules", rules: [{ "@type": ruleType }] },
+    });
+  }
+
+  async setDefaultAutoDelete(seconds: number) {
+    await this.send({
+      "@type": "setDefaultMessageAutoDeleteTime",
+      message_auto_delete_time: { "@type": "messageAutoDeleteTime", time: seconds },
+    });
+  }
+
+  async setAccountTtl(days: number) {
+    await this.send({
+      "@type": "setAccountTtl",
+      ttl: { "@type": "accountTtl", days },
+    });
+  }
+
+  async archiveSettings(): Promise<ArchiveSettings> {
+    const result = await this.send<TdObject & {
+      archive_and_mute_new_chats_from_unknown_users?: boolean;
+      keep_unmuted_chats_archived?: boolean;
+      keep_chats_from_folders_archived?: boolean;
+    }>({ "@type": "getArchiveChatListSettings" });
+    return {
+      archiveAndMuteUnknown: Boolean(result.archive_and_mute_new_chats_from_unknown_users),
+      keepUnmutedArchived: Boolean(result.keep_unmuted_chats_archived),
+      keepFoldersArchived: Boolean(result.keep_chats_from_folders_archived),
+    };
+  }
+
+  async setArchiveSettings(next: ArchiveSettings) {
+    await this.send({
+      "@type": "setArchiveChatListSettings",
+      settings: {
+        "@type": "archiveChatListSettings",
+        archive_and_mute_new_chats_from_unknown_users: next.archiveAndMuteUnknown,
+        keep_unmuted_chats_archived: next.keepUnmutedArchived,
+        keep_chats_from_folders_archived: next.keepFoldersArchived,
+      },
+    });
+  }
+
+  async storageUsage(): Promise<StorageUsage> {
+    const stats = await this.send<TdObject & {
+      files_size?: number;
+      file_count?: number;
+      database_size?: number;
+    }>({ "@type": "getStorageStatisticsFast" });
+    return {
+      filesSize: Number(stats.files_size ?? 0),
+      fileCount: Number(stats.file_count ?? 0),
+      databaseSize: Number(stats.database_size ?? 0),
+    };
+  }
+
+  async clearStorageCache(): Promise<StorageUsage> {
+    await this.send({
+      "@type": "optimizeStorage",
+      size: 0,
+      ttl: 0,
+      count: 0,
+      immunity_delay: 0,
+      file_types: [],
+      chat_ids: [],
+      exclude_chat_ids: [],
+      return_deleted_file_statistics: false,
+      chat_limit: 0,
+    });
+    return this.storageUsage();
   }
 
   async devices() {
     const result = await this.send<TdObject & { sessions: Device[] }>({ "@type": "getActiveSessions" });
     return result.sessions;
   }
+
+  async terminateDevice(sessionId: string) {
+    await this.send({ "@type": "terminateSession", session_id: sessionId });
+  }
+
+  async terminateOtherDevices() {
+    await this.send({ "@type": "terminateAllOtherSessions" });
+  }
+
 
   async signOut() {
     await this.send({ "@type": "logOut" });
