@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { allChats, chatTime, messageDay, messageTime } from "../src/inbox";
+import { allChats, chatTime, messageDay, messageTime, stripEmoji } from "../src/inbox";
 
 describe("inbox helpers", () => {
   it("exports allChats identifier", () => {
@@ -31,5 +31,11 @@ describe("inbox helpers", () => {
     const formatted = chatTime(past);
     assert.ok(formatted.length > 0);
     assert.notEqual(formatted, messageTime(past));
+  });
+
+  it("strips emojis from interface labels while preserving fallback text", () => {
+    assert.equal(stripEmoji("🚀 Dev Updates"), "Dev Updates");
+    assert.equal(stripEmoji("Work 💼 / Notes 📝"), "Work / Notes");
+    assert.equal(stripEmoji("Plain Title"), "Plain Title");
   });
 });
