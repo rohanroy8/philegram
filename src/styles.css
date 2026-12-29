@@ -814,7 +814,6 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 }
 
 @media (max-width: 340px) {
-  .workspace-connection { display: none; }
   .conversation-heading { padding-inline: 7px; gap: 5px; }
   .conversation-actions .pane-button { padding-inline: 6px; }
 }
