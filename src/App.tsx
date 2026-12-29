@@ -1,0 +1,1318 @@
+import { For, Show, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
+import {
+  allChats, chatTime, messageDay, messageTime,
+  type Attachment, type Chat, type FileKind, type Folder, type Message,
+} from "./inbox";
+import {
+  Telegram, errorText, loadTdWeb, type Account, type AuthStep, type MessageChange, type SponsoredMessage, type SponsoredMessages,
+} from "./telegram";
+
+import { FolderIndex, originalTarget } from "./folder-index";
+import { AccountMenu, readPreferences, type AccountPage } from "./AccountMenu";
+import { Avatar, InlineImage, PhotoMessage } from "./InlineImage";
+import { ChatDetails } from "./ChatDetails";
+import { ChatFind, fileKinds, fileSize } from "./ChatFind";
+
+const avatarColors = ["sage", "clay", "gold", "lilac", "blue"];
+const detailsBreakpoint = "(min-width: 1000px)";
+const config = {
+  apiId: Number(import.meta.env.VITE_TELEGRAM_API_ID),
+  apiHash: import.meta.env.VITE_TELEGRAM_API_HASH?.trim() ?? "",
+};
+const configured = Number.isSafeInteger(config.apiId) && config.apiId > 0 && /^[a-f\d]{32}$/i.test(config.apiHash);
+
+const loginFields = {
+  phone: { label: "Phone number", type: "tel", autocomplete: "tel", button: "Continue" },
+  code: { label: "Telegram code", type: "text", autocomplete: "one-time-code", button: "Verify code" },
+  password: { label: "Two-step verification password", type: "password", autocomplete: "current-password", button: "Sign in" },
+  email: { label: "Email address", type: "email", autocomplete: "email", button: "Send email code" },
+  "email-code": { label: "Email code", type: "text", autocomplete: "one-time-code", button: "Verify email code" },
+} as const;
+type LoginField = keyof typeof loginFields;
+
+function initials(name: string) {
+  return name.trim().split(/\s+/).slice(0, 2).map((word) => [...word][0] ?? "").join("").toUpperCase();
+}
+
+function ChatAvatar(props: { chat: Chat; client: Telegram }) {
+  const color = () => {
+    const value = [...props.chat.id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0);
+    return avatarColors[value % avatarColors.length];
+  };
+  return <span class={`avatar avatar--${color()}`} aria-hidden="true">
+    <Avatar photo={props.chat} name={props.chat.title} client={props.client} />
+  </span>;
+}
+
+function ChatRow(props: {
+  chat: Chat;
+  client: Telegram;
+  active: boolean;
+  index: boolean;
+  open: () => void;
+}) {
+  return (
+    <li class={{ "chat-row": true, "chat-row--active": props.active, "chat-row--index": props.index }}>
+      <button id={`chat-row-${props.chat.id}`} class="chat-row-main" type="button" onClick={props.open}
+        aria-current={props.active ? "true" : undefined}>
+        <Show when={props.index && !props.chat.avatarId && !props.chat.avatar}
+          fallback={<ChatAvatar chat={props.chat} client={props.client} />}>
+          <span class="avatar avatar--index" aria-hidden="true"><span class="icon icon--index" /></span>
+        </Show>
+        <span class="chat-row-info">
+          <span class="chat-title">{props.chat.title}</span>
+          <span class="chat-preview">{props.index ? "Folder index" : props.chat.preview || props.chat.kind}</span>
+        </span>
+        <span class="chat-row-meta">
+          <time datetime={props.chat.timestamp ? new Date(props.chat.timestamp).toISOString() : undefined}>
+            {chatTime(props.chat.timestamp)}
+          </time>
+          <Show when={props.chat.unread > 0}>
+            <span class="unread" aria-label={`${props.chat.unread} unread`}>{props.chat.unread}</span>
+          </Show>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function mergeMessages(current: readonly Message[], additions: readonly Message[]) {
+  const messages = new Map(current.map((message) => [message.id, message]));
+  for (const message of additions) messages.set(message.id, message);
+  return [...messages.values()].sort((a, b) => a.timestamp - b.timestamp || Number(a.id) - Number(b.id));
+}
+
+const noAds: SponsoredMessages = { messages: [], space: 0 };
+type DraftFile = { file: File; kind: FileKind };
+type Upload = { item: DraftFile; caption: string; percent?: number; error?: string };
+type ConversationStart = "pinned" | { message: string };
+
+export function App() {
+  const [auth, setAuth] = createSignal<AuthStep>("starting");
+  const [hint, setHint] = createSignal("");
+  const [account, setAccount] = createSignal<Account>({ id: "", name: "" });
+  const [accountPage, setAccountPage] = createSignal<AccountPage>();
+  const [preferences, setPreferences] = createSignal(readPreferences());
+  const [connection, setConnection] = createSignal("Connecting");
+  const [authError, setAuthError] = createSignal("");
+  const [loginBusy, setLoginBusy] = createSignal(false);
+  const [phoneChange, setPhoneChange] = createSignal<"idle" | "editing" | "submitted">("idle");
+  const [chats, setChats] = createSignal<Chat[]>([]);
+  const [loadingChats, setLoadingChats] = createSignal(false);
+  const [moreChats, setMoreChats] = createSignal(true);
+  const [listError, setListError] = createSignal("");
+  const [chatLoadError, setChatLoadError] = createSignal("");
+  const [folders, setFolders] = createSignal<Folder[]>([]);
+  const [folderId, setFolderId] = createSignal(allChats);
+  const [folderPicker, setFolderPicker] = createSignal(false);
+  const [indexChannel, setIndexChannel] = createSignal<string>();
+  const [indexDetails, setIndexDetails] = createSignal<Chat>();
+  const [indexBusy, setIndexBusy] = createSignal<string>();
+  const [indexPending, setIndexPending] = createSignal(0);
+  const [indexError, setIndexError] = createSignal("");
+  const [indexSetupError, setIndexSetupError] = createSignal<{ id: string; text: string; retry?: boolean }>();
+  const [outsideChat, setOutsideChat] = createSignal<Chat>();
+  const [wideWorkspace, setWideWorkspace] = createSignal(false);
+  const [detailsOpen, setDetailsOpen] = createSignal(true);
+  const [findMode, setFindMode] = createSignal<"Search" | "Files">();
+  const [jumped, setJumped] = createSignal<string>();
+  const [attachments, setAttachments] = createSignal<Record<string, DraftFile>>({});
+  const [pendingSends, setPendingSends] = createSignal<Record<string, boolean>>({});
+  const [uploads, setUploads] = createSignal<Record<string, Upload>>({});
+  const [downloading, setDownloading] = createSignal<ReadonlySet<number>>(new Set());
+  const [activeId, setActiveId] = createSignal<string>();
+  const [messages, setMessages] = createSignal<Message[]>([]);
+  const [ads, setAds] = createSignal(noAds);
+  const [historyBusy, setHistoryBusy] = createSignal(false);
+  const [moreHistory, setMoreHistory] = createSignal(false);
+  const [historyError, setHistoryError] = createSignal<{ text: string; start?: ConversationStart }>();
+  const [earlierError, setEarlierError] = createSignal("");
+  const [conversationError, setConversationError] = createSignal("");
+  const [mobileOpen, setMobileOpen] = createSignal(false);
+  const [search, setSearch] = createSignal("");
+  const [drafts, setDrafts] = createSignal<Record<string, string>>({});
+  let indexing: FolderIndex | undefined;
+  let telegram: Telegram | undefined;
+  let accountId = "";
+  let searchField: HTMLInputElement | undefined;
+  let folderSwitcher: HTMLDivElement | undefined;
+  let folderTrigger: HTMLButtonElement | undefined;
+  let conversationTitle: HTMLHeadingElement | undefined;
+  let scrollPane: HTMLDivElement | undefined;
+  let currentId: string | undefined;
+  let revision = 0;
+  let startupTimer: number | undefined;
+  let lastTyping = 0;
+  let chatLoad = 0;
+  let linkNavigation = 0;
+  let signInAttempt = 0;
+  const removed = new Set<string>();
+  const edited = new Map<string, Message>();
+  const viewed = new Set<string>();
+  const messageNodes = new Map<Element, { chatId: string; messageId: string; full: boolean }>();
+  let visibility: IntersectionObserver | undefined;
+
+  function recordVisible(entries: IntersectionObserverEntry[]) {
+    if (document.visibilityState !== "visible" || findMode()) return;
+    const ids: string[] = [];
+    for (const entry of entries) {
+      const message = messageNodes.get(entry.target);
+      if (!message || message.chatId !== currentId || viewed.has(message.messageId)) continue;
+      if (entry.intersectionRatio < (message.full ? 1 : 0.5)) continue;
+      viewed.add(message.messageId);
+      ids.push(message.messageId);
+    }
+    const id = currentId;
+    if (id && ids.length) void telegram?.viewMessages(id, ids).catch(() => {
+      if (id === currentId) ids.forEach((messageId) => viewed.delete(messageId));
+    });
+  }
+
+  function messageRef(chatId: () => string, messageId: () => string, full = false) {
+    let node: HTMLElement | undefined;
+    onCleanup(() => {
+      if (!node) return;
+      visibility?.unobserve(node);
+      messageNodes.delete(node);
+    });
+    return (element: HTMLElement) => {
+      node = element;
+      messageNodes.set(element, { chatId: chatId(), messageId: messageId(), full });
+      visibility?.observe(element);
+    };
+  }
+
+  function refreshVisibility() {
+    if (document.visibilityState !== "visible" || findMode()) return;
+    for (const node of messageNodes.keys()) {
+      visibility?.unobserve(node);
+      visibility?.observe(node);
+    }
+  }
+
+  onSettled(() => {
+    const wide = window.matchMedia(detailsBreakpoint);
+    const updateWorkspaceWidth = () => setWideWorkspace(wide.matches);
+    updateWorkspaceWidth();
+    wide.addEventListener("change", updateWorkspaceWidth);
+    function focusSearch(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" && auth() === "ready") {
+        event.preventDefault();
+        if (mobileOpen() && window.matchMedia("(max-width: 720px)").matches) closeConversation();
+        requestAnimationFrame(() => searchField?.focus());
+      }
+    }
+    function dismissPicker(event: PointerEvent) {
+      if (folderPicker() && !folderSwitcher?.contains(event.target as Node)) setFolderPicker(false);
+    }
+    visibility = new IntersectionObserver(recordVisible, { threshold: [0.5, 1] });
+    function handleHash() { void followHash(); }
+    function handleOnline() { void indexing?.drain(); }
+    const indexTimer = window.setInterval(() => {
+      if (connection() === "Connected") handleOnline();
+    }, 20000);
+    window.addEventListener("hashchange", handleHash);
+    window.addEventListener("online", handleOnline);
+    document.addEventListener("keydown", focusSearch);
+    document.addEventListener("pointerdown", dismissPicker);
+    document.addEventListener("visibilitychange", refreshVisibility);
+    if (configured) void startTelegram();
+    return () => {
+      signInAttempt += 1;
+      clearTimeout(startupTimer);
+      telegram?.close();
+      indexing?.stop();
+      wide.removeEventListener("change", updateWorkspaceWidth);
+      clearInterval(indexTimer);
+      window.removeEventListener("hashchange", handleHash);
+      window.removeEventListener("online", handleOnline);
+      visibility?.disconnect();
+      document.removeEventListener("keydown", focusSearch);
+      document.removeEventListener("pointerdown", dismissPicker);
+      document.removeEventListener("visibilitychange", refreshVisibility);
+    };
+  });
+
+  const folder = createMemo(() => folders().find((item) => item.id === folderId()));
+  const indexChat = createMemo<Chat | undefined>(() => {
+    const id = indexChannel();
+    if (!id) return;
+    const details = indexDetails();
+    return chats().find((chat) => chat.id === id) ?? (details?.id === id ? details : {
+      id, title: `${folder()?.name ?? "Folder"} · Index`, kind: "Channel",
+      preview: "", timestamp: 0, unread: 0, writable: false,
+    });
+  });
+  const matchingChats = createMemo(() => {
+    const query = search().trim().toLocaleLowerCase();
+    const index = indexChat();
+    const matches = (chat: Chat) => !query || chat.title.toLocaleLowerCase().includes(query);
+    const rows = chats().filter((chat) => chat.id !== index?.id && matches(chat));
+    return index && matches(index) ? [index, ...rows] : rows;
+  });
+  const active = createMemo(() => {
+    const id = activeId();
+    if (!id) return;
+    const index = indexChat();
+    return index?.id === id ? index : chats().find((chat) => chat.id === id) ?? outsideChat();
+  });
+  const detailsChat = () => wideWorkspace() && detailsOpen() ? activeId() : undefined;
+  const currentSetupError = () => {
+    const error = indexSetupError();
+    return error?.id === folderId() ? error : undefined;
+  };
+  const draft = () => drafts()[activeId() ?? ""] ?? "";
+  const attachment = () => attachments()[activeId() ?? ""];
+  const sending = () => Boolean(pendingSends()[activeId() ?? ""]);
+  const upload = () => uploads()[activeId() ?? ""];
+  const uploadLabel = () => sending() ? (attachment() ? "Preparing…" : "Sending…") : "Send";
+  const loginStep = () => phoneChange() === "idle" ? auth() : "phone";
+  const authField = () => Object.hasOwn(loginFields, loginStep()) ? loginFields[loginStep() as LoginField] : undefined;
+  const canChangePhone = () => auth() === "registration" || auth() === "premium" ||
+    (auth() !== "phone" && Object.hasOwn(loginFields, auth()));
+
+  function editPhoneNumber(editing: boolean) {
+    setAuthError("");
+    setPhoneChange(editing ? "editing" : "idle");
+    requestAnimationFrame(() => document.getElementById("credential")?.focus());
+  }
+
+  function failStartup(text: string) {
+    clearTimeout(startupTimer);
+    setAuthError(text);
+  }
+
+  async function startTelegram() {
+    const attempt = ++signInAttempt;
+    telegram?.close();
+    telegram = undefined;
+    clearTimeout(startupTimer);
+    closeConversation();
+    accountId = "";
+    setAccount({ id: "", name: "" });
+    setAccountPage(undefined);
+    setChats([]);
+    indexing?.stop();
+    indexing = undefined;
+    setFolders([]);
+    setFolderId(allChats);
+    setFolderPicker(false);
+    setIndexChannel(undefined);
+    setIndexDetails(undefined);
+    setIndexError("");
+    setIndexSetupError(undefined);
+    setIndexPending(0);
+    setIndexBusy(undefined);
+    setDetailsOpen(true);
+    setAttachments({});
+    setPendingSends({});
+    setUploads({});
+    setDownloading(new Set<number>());
+    setSearch("");
+    setDrafts({});
+    setConnection("Connecting");
+    setLoadingChats(false);
+    setMoreChats(true);
+    setListError("");
+    setChatLoadError("");
+    setAuthError("");
+    setPhoneChange("idle");
+    setAuth("starting");
+    startupTimer = window.setTimeout(() => {
+      if (attempt === signInAttempt) failStartup("TDWeb is taking too long to start. Check the runtime files and try again.");
+    }, 30000);
+    try {
+      const Client = await loadTdWeb();
+      if (attempt !== signInAttempt) return;
+      telegram = new Telegram(Client, config, {
+        auth: (step, passwordHint) => {
+          if (attempt !== signInAttempt) return;
+          clearTimeout(startupTimer);
+          setAuthError("");
+          setHint(passwordHint ?? "");
+          if (step === "starting" || step === "closed" || step === "ready") setPhoneChange("idle");
+          setAuth(step);
+          if (step === "ready") {
+            restoreFolder();
+            queueMicrotask(() => {
+              if (attempt !== signInAttempt) return;
+              void followHash();
+              void indexing?.drain();
+            });
+          }
+          if (step === "closed") indexing?.stop();
+        },
+        account: (profile) => {
+          const id = profile.id;
+          setAccount(profile);
+          if (accountId === id) return;
+          accountId = id;
+          setPreferences(readPreferences(id));
+          indexing?.stop();
+          const client = telegram;
+          if (client) indexing = new FolderIndex(client, id, (pending, error) => {
+            if (telegram !== client || auth() !== "ready") return;
+            setIndexPending(pending);
+            setIndexError(error);
+          });
+        },
+        chats: setChats,
+        folders: (list) => {
+          const first = folders().length === 0 && list.length > 0;
+          setFolders(list);
+          if (auth() !== "ready") return;
+          if (first) restoreFolder(list);
+          else if (folderId() !== allChats && !list.some(({ id }) => id === folderId())) {
+            switchFolder(list[0]?.id ?? allChats);
+          }
+        },
+        connection: (state) => {
+          setConnection(state);
+          if (state === "Connected" && auth() === "ready") void indexing?.drain();
+        },
+        message: applyMessageChange,
+        error: failStartup,
+      });
+    } catch (error) {
+      if (attempt === signInAttempt) failStartup(errorText(error));
+    }
+  }
+
+  async function submitLogin(event: SubmitEvent) {
+    event.preventDefault();
+    const client = telegram;
+    if (!client || loginBusy()) return;
+    const field = (event.currentTarget as HTMLFormElement).elements.namedItem("credential") as HTMLInputElement;
+    const step = loginStep();
+    const value = step === "password" ? field.value : field.value.trim();
+    if (!value) return;
+    const replacingPhone = phoneChange() !== "idle";
+    setAuthError("");
+    setLoginBusy(true);
+    if (replacingPhone) setPhoneChange("submitted");
+    try {
+      await client.authenticate(step, value);
+      if (client !== telegram) return;
+      field.value = "";
+      if (replacingPhone) setPhoneChange("idle");
+    } catch (error) {
+      if (client === telegram) setAuthError(errorText(error));
+    } finally {
+      if (client === telegram) setLoginBusy(false);
+    }
+  }
+
+  async function signOut() {
+    if (!telegram || loginBusy()) return;
+    setLoginBusy(true);
+    try {
+      await telegram.signOut();
+      indexing?.stop();
+    } catch (error) {
+      setListError(errorText(error));
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  function restoreFolder(available = folders()) {
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(`philegram.folder.${accountId}`); } catch { /* Use the first folder. */ }
+    const first = available[0]?.id;
+    const id = saved && (saved === allChats || available.some(({ id }) => id === saved)) ? saved : first ?? allChats;
+    switchFolder(id, false);
+  }
+
+  function switchFolder(id: string, remember = true) {
+    const changed = folderId() !== id;
+    setFolderId(id);
+    setFolderPicker(false);
+    let channel: string | undefined;
+    try {
+      channel = indexing?.channel(id);
+      if (remember) localStorage.setItem(`philegram.folder.${accountId}`, id);
+    } catch (error) { setIndexSetupError({ id, text: errorText(error) }); }
+    showIndexChannel(channel);
+    if (changed) {
+      closeConversation();
+      setChats([]);
+      setSearch("");
+      setListError("");
+    }
+    telegram?.selectFolder(id);
+    void loadMoreChats(id);
+  }
+
+  function showIndexChannel(channel: string | undefined) {
+    setIndexChannel(channel);
+    const client = telegram;
+    if (!channel || !client) return;
+    void client.chat(channel).then((chat) => {
+      if (client === telegram && channel === indexChannel()) setIndexDetails(chat);
+    }).catch(() => {});
+  }
+
+  async function loadMoreChats(nextFolder?: string) {
+    const client = telegram;
+    const id = nextFolder ?? folderId();
+    if (!client || (loadingChats() && nextFolder === undefined)) return;
+    const request = ++chatLoad;
+    setLoadingChats(true);
+    setMoreChats(client.hasMoreChats(id));
+    setChatLoadError("");
+    try {
+      await client.loadChats(id);
+      if (telegram === client && request === chatLoad) setMoreChats(client.hasMoreChats(id));
+    } catch (error) {
+      if (telegram === client && request === chatLoad) setChatLoadError(errorText(error));
+    } finally {
+      if (telegram === client && request === chatLoad) setLoadingChats(false);
+    }
+  }
+
+  async function createIndex() {
+    const current = folder();
+    const service = indexing;
+    if (!current || !service || indexBusy()) return;
+    setIndexBusy(current.id);
+    setIndexSetupError(undefined);
+    try {
+      const channel = await service.setup(current);
+      if (service === indexing && current.id === folderId()) showIndexChannel(channel);
+    } catch (error) {
+      if (service !== indexing) return;
+      let channel: string | undefined;
+      try { channel = service.channel(current.id); } catch { /* Setup already reported the failure. */ }
+      if (current.id === folderId()) showIndexChannel(channel);
+      setIndexSetupError({ id: current.id, text: errorText(error), retry: Boolean(channel) });
+    } finally {
+      if (service === indexing) setIndexBusy(undefined);
+    }
+  }
+
+  async function openById(id: string, message: string) {
+    const client = telegram;
+    const request = ++linkNavigation;
+    if (!client) return;
+    try {
+      const chat = await client.chat(id);
+      if (request !== linkNavigation || client !== telegram) return;
+      await openChat(chat, { message });
+    } catch (error) {
+      if (request !== linkNavigation || client !== telegram) return;
+      setListError(errorText(error));
+      if (mobileOpen()) setConversationError(errorText(error));
+    }
+  }
+
+  async function followHash() {
+    const target = originalTarget(location.hash);
+    if (!target || auth() !== "ready") return;
+    await openById(target.chat, target.message);
+  }
+
+  function scrollToLatest() {
+    const request = revision;
+    requestAnimationFrame(() => {
+      if (scrollPane && request === revision) scrollPane.scrollTop = scrollPane.scrollHeight;
+    });
+  }
+
+  function applyMessageChange(change: MessageChange) {
+    if (change.chatId !== currentId) return;
+    if ("removeIds" in change) {
+      change.removeIds.forEach((id) => removed.add(id));
+      setMessages((rows) => rows.filter((row) => !removed.has(row.id)));
+      return;
+    }
+    if (jumped() && !change.edit && !messages().some((row) => row.id === change.message.id || row.id === change.replaceId)) return;
+    if (change.edit) {
+      edited.set(change.message.id, change.message);
+      setMessages((rows) => currentMessages(rows));
+      return;
+    }
+    const oldId = change.replaceId;
+    if (oldId && oldId !== change.message.id) removed.add(oldId);
+    const nearBottom = !scrollPane || scrollPane.scrollHeight - scrollPane.scrollTop - scrollPane.clientHeight < 110;
+    setMessages((rows) => mergeMessages(
+      rows.filter((row) => !removed.has(row.id)),
+      currentMessages([change.message]),
+    ));
+    if (nearBottom && !jumped() && !findMode()) scrollToLatest();
+  }
+
+  function currentMessages(items: readonly Message[]) {
+    return items.filter((item) => !removed.has(item.id)).map((item) => {
+      const update = edited.get(item.id);
+      return update ? { ...item, text: update.text, links: update.links, linkPreview: update.linkPreview, attachment: update.attachment,
+        protected: update.protected || item.protected } : item;
+    });
+  }
+
+  async function openChat(chat: Chat, start?: ConversationStart, reload = false) {
+    linkNavigation += 1;
+    setFolderPicker(false);
+    setMobileOpen(true);
+    setOutsideChat(chat);
+    setFindMode(undefined);
+    const client = telegram;
+    if (!client) return;
+    requestAnimationFrame(() => {
+      if (currentId === chat.id && !findMode()) conversationTitle?.focus({ preventScroll: true });
+      refreshVisibility();
+    });
+    if (currentId === chat.id && !start && !reload) return;
+    const previous = currentId;
+    const request = ++revision;
+    currentId = chat.id;
+    setJumped(start === "pinned" ? undefined : start?.message);
+    lastTyping = 0;
+    removed.clear();
+    edited.clear();
+    viewed.clear();
+    setActiveId(chat.id);
+    setMessages([]);
+    setAds(noAds);
+    setConversationError("");
+    setHistoryError(undefined);
+    setEarlierError("");
+    setMoreHistory(false);
+    setHistoryBusy(true);
+    if (previous !== chat.id) {
+      if (previous) void client.closeChat(previous).catch(() => {});
+      void client.openChat(chat.id).catch(() => {});
+    }
+    if (chat.kind === "Channel" && !start) {
+      void client.sponsored(chat.id).then((sponsored) => {
+        if (revision === request) setAds(sponsored);
+      }).catch(() => {});
+    }
+    let receivedHistory = false;
+    if (!start) {
+      void client.history(chat.id, undefined, true).then((items) => {
+        if (revision !== request || receivedHistory || !items.length) return;
+        const wasEmpty = messages().length === 0;
+        setMessages((rows) => mergeMessages(currentMessages(items), rows));
+        setMoreHistory(true);
+        if (wasEmpty) scrollToLatest();
+      }).catch(() => {});
+    }
+    try {
+      const target = start === "pinned" ? await client.pinnedMessage(chat.id) : start?.message;
+      if (revision !== request) return;
+      const targetId = typeof target === "string" ? target : target?.id;
+      if (targetId && start === "pinned") {
+        setJumped(targetId);
+        setMessages([]);
+      }
+      const items = await (target ? client.aroundMessage(chat.id, target) : client.history(chat.id));
+      if (revision !== request) return;
+      receivedHistory = items.length > 0;
+      const nearBottom = !scrollPane || scrollPane.scrollHeight - scrollPane.scrollTop - scrollPane.clientHeight < 110;
+      setMessages((rows) => mergeMessages(currentMessages(items), rows));
+      setMoreHistory(items.length > 0 || messages().length > 0);
+      if (targetId) requestAnimationFrame(() => {
+        if (request !== revision) return;
+        const post = document.getElementById(`message-${targetId}`);
+        if (!post) return;
+        const atStart = start === "pinned" || post.offsetHeight > (scrollPane?.clientHeight ?? 0);
+        post.scrollIntoView({ block: atStart ? "start" : "center" });
+        if (!findMode()) post.focus({ preventScroll: true });
+      });
+      else {
+        if (nearBottom) scrollToLatest();
+        // TDLib can return just the last cached post while it fetches the rest.
+        if (items.length === 1 && messages().length <= 1) {
+          const earlier = await client.history(chat.id, items[0].id);
+          if (revision !== request) return;
+          setMoreHistory(earlier.length > 0);
+          setMessages((rows) => mergeMessages(currentMessages(earlier), rows));
+          if (nearBottom) scrollToLatest();
+        }
+      }
+    } catch (error) {
+      if (request !== revision) return;
+      if (receivedHistory) setEarlierError(errorText(error));
+      else setHistoryError({ text: errorText(error), start });
+    } finally {
+      if (request === revision) setHistoryBusy(false);
+    }
+  }
+
+  function closeConversation() {
+    revision += 1;
+    const previous = currentId;
+    currentId = undefined;
+    linkNavigation += 1;
+    setActiveId(undefined);
+    setOutsideChat(undefined);
+    setFindMode(undefined);
+    setJumped(undefined);
+    setMobileOpen(false);
+    if (previous) void telegram?.closeChat(previous).catch(() => {});
+  }
+
+  function closeFind() {
+    const mode = findMode();
+    if (!mode) return;
+    setFindMode(undefined);
+    requestAnimationFrame(() => {
+      document.getElementById(`tool-${mode.toLowerCase()}`)?.focus({ preventScroll: true });
+      refreshVisibility();
+    });
+  }
+
+  function closeDetails() {
+    setDetailsOpen(false);
+    document.getElementById("tool-details")?.focus({ preventScroll: true });
+  }
+
+  function backFromConversation() {
+    if (findMode()) {
+      closeFind();
+      return;
+    }
+    const id = currentId;
+    closeConversation();
+    requestAnimationFrame(() => {
+      (document.getElementById(`chat-row-${id}`) ?? folderTrigger)?.focus({ preventScroll: true });
+    });
+  }
+
+  async function loadEarlier() {
+    const id = currentId;
+    const first = messages()[0]?.id;
+    if (!id || !first || historyBusy() || !telegram) return;
+    const request = revision;
+    const height = scrollPane?.scrollHeight ?? 0;
+    const scroll = scrollPane?.scrollTop ?? 0;
+    setHistoryBusy(true);
+    setEarlierError("");
+    try {
+      const items = await telegram.history(id, first);
+      if (request !== revision) return;
+      setMoreHistory(items.length > 0);
+      setMessages((rows) => mergeMessages(currentMessages(items), rows));
+      requestAnimationFrame(() => {
+        if (scrollPane && revision === request) scrollPane.scrollTop = scroll + scrollPane.scrollHeight - height;
+      });
+    } catch (error) {
+      if (request === revision) setEarlierError(errorText(error));
+    } finally {
+      if (request === revision) setHistoryBusy(false);
+    }
+  }
+
+  function setAttachment(file: File | undefined, kind?: FileKind) {
+    const id = currentId;
+    if (!id) return;
+    const detected = file?.type.startsWith("video/") ? "Videos" :
+      file?.type.startsWith("audio/") ? "Audio" :
+      /^image\/(jpeg|png|webp)$/i.test(file?.type ?? "") ? "Photos" : "Documents";
+    setAttachments((current) => {
+      const next = { ...current };
+      if (file) next[id] = { file, kind: kind ?? detected };
+      else delete next[id];
+      return next;
+    });
+  }
+
+  async function download(file: Attachment) {
+    const client = telegram;
+    if (!client || downloading().has(file.id)) return;
+    setDownloading((ids) => new Set(ids).add(file.id));
+    try {
+      const blob = await client.download(file);
+      if (client !== telegram) return;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (error) {
+      if (client === telegram) setConversationError(errorText(error));
+    } finally {
+      if (client === telegram) setDownloading((ids) => new Set([...ids].filter((id) => id !== file.id)));
+    }
+  }
+
+  function messageSegments(message: Message) {
+    const pieces: Array<{ text: string; url?: string }> = [];
+    let from = 0;
+    for (const link of message.links ?? []) {
+      if (link.offset < from || link.offset + link.length > message.text.length) continue;
+      if (link.offset > from) pieces.push({ text: message.text.slice(from, link.offset) });
+      pieces.push({ text: message.text.slice(link.offset, link.offset + link.length), url: link.url });
+      from = link.offset + link.length;
+    }
+    if (from < message.text.length) pieces.push({ text: message.text.slice(from) });
+    return pieces;
+  }
+
+  function navigateMessageLink(event: MouseEvent, value: string) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const url = new URL(value);
+    if (url.origin !== location.origin || url.pathname !== location.pathname) return;
+    const target = originalTarget(url.hash);
+    if (!target) return;
+    event.preventDefault();
+    if (url.hash !== location.hash) history.pushState(null, "", url.hash);
+    void openById(target.chat, target.message);
+  }
+
+  function updateDraft(text: string, typing = false) {
+    const id = currentId;
+    if (!id) return;
+    setDrafts((byChat) => ({ ...byChat, [id]: text }));
+    if (typing && text.trim() && Date.now() - lastTyping >= 4000) {
+      lastTyping = Date.now();
+      void telegram?.typing(id).catch(() => {});
+    }
+  }
+
+  function clearUpload(id: string) {
+    setUploads((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
+
+  async function sendMessage(event: Event) {
+    event.preventDefault();
+    const chat = active();
+    const text = draft().trim();
+    const item = attachment();
+    const client = telegram;
+    const destination = indexChannel();
+    const service = indexing;
+    if (!client || !chat?.writable || (!text && !item) || sending() || (item && upload())) return;
+    const id = chat.id;
+    setPendingSends((current) => ({ ...current, [id]: true }));
+    setConversationError("");
+    let released = false;
+    let pendingId: string | undefined;
+
+    function releaseComposer() {
+      if (released || telegram !== client) return;
+      released = true;
+      setPendingSends((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+    }
+
+    function clearSentDraft() {
+      setDrafts((byChat) => (byChat[id] ?? "").trim() === text ? { ...byChat, [id]: "" } : byChat);
+      if (item) setAttachments((byChat) => {
+        if (byChat[id] !== item) return byChat;
+        const next = { ...byChat };
+        delete next[id];
+        return next;
+      });
+    }
+
+    try {
+      const message = await client.sendPost(id, text, item?.file, item?.kind, (percent) => {
+        if (telegram !== client) return;
+        setUploads((current) => {
+          const transfer = current[id];
+          if (!transfer) return current;
+          return { ...current, [id]: { ...transfer, percent } };
+        });
+      }, (pending) => {
+        if (telegram !== client) return;
+        pendingId = pending.id;
+        if (item) setUploads((current) => ({ ...current, [id]: { item, caption: text } }));
+        if (currentId === id && !jumped()) {
+          setMessages((rows) => mergeMessages(rows, [pending]));
+          if (!findMode()) scrollToLatest();
+        }
+        clearSentDraft();
+        releaseComposer();
+      }, preferences());
+      if (telegram !== client) return;
+      if (item) clearUpload(id);
+      if (!released) clearSentDraft();
+      if (destination && service === indexing) service?.enqueue(destination, chat, message);
+      if (currentId === id && !removed.has(message.id)) {
+        if (!jumped()) setMessages((rows) => mergeMessages(rows.filter((row) => row.id !== pendingId), [message]));
+        else if (!findMode()) void openChat(chat, undefined, true);
+      }
+    } catch (error) {
+      if (telegram !== client) return;
+      if (item && released) {
+        setUploads((current) => ({ ...current, [id]: { item, caption: text, error: errorText(error) } }));
+      } else if (currentId === id) setConversationError(errorText(error));
+    } finally {
+      releaseComposer();
+    }
+  }
+
+  function visitSponsor(chatId: string, sponsor: SponsoredMessage) {
+    let url: URL;
+    try {
+      url = new URL(sponsor.url);
+    } catch {
+      return;
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") return;
+    if (url.hostname !== "t.me" && url.hostname !== "telegram.org" && !window.confirm(`Open ${url.hostname}?`)) return;
+    window.open(url.href, "_blank", "noopener,noreferrer");
+    void telegram?.clickSponsored(chatId, sponsor.id).catch(() => {});
+  }
+
+  function Sponsor(props: { ad: SponsoredMessage; chatId: string }) {
+    const sponsorRef = messageRef(() => props.chatId, () => props.ad.id, true);
+    return (
+      <article class="sponsored">
+        <div ref={sponsorRef}>
+          <p class="sponsored-label">Sponsored</p>
+          <strong>{props.ad.title}</strong>
+          <p>{props.ad.text}</p>
+        </div>
+        <Show when={props.ad.details}>
+          <details><summary>Sponsor information</summary><p>{props.ad.details}</p></details>
+        </Show>
+        <Show when={props.ad.url}>
+          <button type="button" class="text-action" onClick={() => visitSponsor(props.chatId, props.ad)}>
+            {props.ad.button || "View sponsor"}
+          </button>
+        </Show>
+      </article>
+    );
+  }
+
+  return (
+    <div class={{ shell: true, "shell--workspace": auth() === "ready", "shell--chat": auth() === "ready" && mobileOpen() }}>
+      <header class="topbar" inert={!!accountPage()}>
+        <div class="brand">
+          <Show when={auth() === "ready"} fallback={<span class="brand-mark" aria-hidden="true"><i /><i /><i /></span>}>
+            <button class="brand-mark" type="button" aria-label="Open menu" onClick={() => setAccountPage("Menu")}>
+              <i /><i /><i />
+            </button>
+          </Show>
+          <span>Philegram</span>
+        </div>
+        <Show when={auth() === "ready"}>
+          <div class="account-bar">
+            <span class="connection-status" data-state={connection()}><i aria-hidden="true" />{connection()}</span>
+            <button class="text-action" type="button" onClick={() => setAccountPage("Profile")}>Profile</button>
+          </div>
+        </Show>
+      </header>
+
+      <Show when={auth() === "ready"} fallback={
+        <main class="signin">
+          <h1>{configured ? "Connect to Telegram" : "Set up Telegram"}</h1>
+          <Show when={!configured}>
+            <p>Add your Telegram application ID and hash to <code>.env.local</code>, then restart the app.</p>
+            <a class="text-action" href="https://my.telegram.org/apps" target="_blank" rel="noopener noreferrer">Register a Telegram app</a>
+          </Show>
+          <Show when={configured && auth() === "starting" && !authError()}>
+            <p role="status">Starting Telegram…</p>
+          </Show>
+          <Show when={auth() === "registration" && phoneChange() === "idle"}>
+            <p>Create your account in an official Telegram app, then sign in here.</p>
+          </Show>
+          <Show when={auth() === "premium" && phoneChange() === "idle"}>
+            <p>Telegram requires a purchase to continue with this number.</p>
+          </Show>
+          <Show when={auth() === "unavailable"}><p>Telegram requested a sign-in step this client does not support.</p></Show>
+          <Show when={auth() === "closed"}><p>The Telegram session is closed.</p></Show>
+          <Show when={authField()} keyed>
+            {(field) => <form class="sign-in-form" onSubmit={(event) => { void submitLogin(event); }}>
+              <label for="credential">{field.label}</label>
+              <input id="credential" name="credential" type={field.type} autocomplete={field.autocomplete}
+                placeholder={loginStep() === "phone" ? "+1 555 0100" : undefined}
+                inputmode={loginStep() === "code" || loginStep() === "email-code" ? "numeric" : undefined}
+                required />
+              <Show when={loginStep() === "password" && hint()}><p>Password hint: {hint()}</p></Show>
+              <button class="send-button" type="submit" disabled={loginBusy()}>
+                {phoneChange() === "idle" ? field.button : "Send code"}
+              </button>
+            </form>}
+          </Show>
+          <Show when={authError()}><p class="error-text" role="alert">{authError()}</p></Show>
+          <div class="sign-in-actions">
+            <Show when={canChangePhone() && phoneChange() === "idle"}>
+              <button class="text-action" type="button" disabled={loginBusy()} onClick={() => editPhoneNumber(true)}>
+                Change phone number
+              </button>
+            </Show>
+            <Show when={phoneChange() === "editing"}>
+              <button class="text-action" type="button" onClick={() => editPhoneNumber(false)}>Cancel</button>
+            </Show>
+            <Show when={configured && auth() !== "phone" && phoneChange() !== "editing" &&
+              (auth() !== "starting" || authError())}>
+              <button class="text-action" type="button" disabled={loginBusy()} onClick={() => { void startTelegram(); }}>
+                {auth() === "closed" ? "Sign in" : "Restart sign-in"}
+              </button>
+            </Show>
+          </div>
+        </main>
+      }>
+        <main class={{ workspace: true, "workspace--conversation": mobileOpen(), "workspace--details": Boolean(detailsChat()) }}>
+          <Show when={accountPage()}>
+            {(page) => <AccountMenu client={telegram!} account={account()} page={page()} preferences={preferences()}
+              connection={connection()} update={setPreferences} busy={loginBusy()}
+              close={() => setAccountPage(undefined)}
+              signOut={() => { setAccountPage(undefined); void signOut(); }} />}
+          </Show>
+          <aside inert={!!accountPage()} class="workspace-rail" aria-label="Workspace navigation">
+            <div class="rail-brand">
+              <button type="button" class="brand-mark" aria-label="Open menu" title="Menu"
+                onClick={() => setAccountPage("Menu")}><i /><i /><i /></button>
+            </div>
+            <nav class="rail-folders" aria-label="Telegram folders">
+              <For each={[{ id: allChats, name: "All Chats" }, ...folders()]} keyed={(item) => item.id}>
+                {(item) => <button class="rail-folder" type="button" aria-current={item().id === folderId() ? "true" : undefined}
+                  title={item().name} onClick={() => switchFolder(item().id)}>
+                  <span class={item().id === allChats ? "icon icon--layers" : "icon icon--folder"} aria-hidden="true" />
+                  <span>{item().name}</span>
+                </button>}
+              </For>
+            </nav>
+            <button type="button" class="rail-account" title={account().name} aria-label="Open profile and settings"
+              onClick={() => setAccountPage("Profile")}>
+              <Avatar client={telegram!} photo={account()} name={account().name} />
+              <i data-state={connection()} aria-hidden="true" />
+            </button>
+          </aside>
+          <aside inert={!!accountPage()} class="sidebar" aria-label="Chats">
+            <header class="sidebar-heading">
+              <div class="folder-switcher" ref={(element) => { folderSwitcher = element; }}
+                onFocusOut={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFolderPicker(false);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || !folderPicker()) return;
+                  event.preventDefault();
+                  setFolderPicker(false);
+                  folderTrigger?.focus();
+                }}>
+                <h1>
+                  <button class="folder-trigger" type="button" aria-expanded={folderPicker() ? "true" : "false"}
+                    aria-controls="folder-options" ref={(element) => { folderTrigger = element; }}
+                    onClick={() => setFolderPicker(!folderPicker())}>
+                    {folder()?.name ?? "All Chats"}
+                    <span class={{ icon: true, "icon--chevron": true, "icon--open": folderPicker() }} aria-hidden="true" />
+                  </button>
+                </h1>
+                <Show when={folderPicker()}>
+                  <ul id="folder-options" class="folder-options" aria-label="Telegram folders and actions">
+                    <For each={[...folders(), { id: allChats, name: "All Chats" }]} keyed={(item) => item.id}>
+                      {(item) => <li><button type="button" aria-current={item().id === folderId() ? "true" : undefined}
+                        onClick={() => {
+                          switchFolder(item().id);
+                          folderTrigger?.focus();
+                        }}>{item().name}</button></li>}
+                    </For>
+                    <Show when={folder() && !indexChannel()}>
+                      <li class="folder-option-action">
+                        <button type="button" disabled={Boolean(indexBusy())} onClick={() => {
+                          setFolderPicker(false);
+                          folderTrigger?.focus();
+                          void createIndex();
+                        }}><span class="icon icon--plus" aria-hidden="true" />Create index channel</button>
+                      </li>
+                    </Show>
+                  </ul>
+                </Show>
+              </div>
+              <label class="search">
+                <span class="icon icon--search" aria-hidden="true" />
+                <input ref={(element) => { searchField = element; }} type="search" value={search()}
+                  onInput={(event) => { setSearch(event.currentTarget.value); }}
+                  placeholder="Find a chat" aria-label="Find a chat in this folder" />
+              </label>
+            </header>
+
+            <div class="sidebar-scroll">
+              <ul class="chat-list">
+                <For each={matchingChats()} keyed={(chat) => chat.id}>
+                  {(chat) => <ChatRow client={telegram!} chat={chat()} active={activeId() === chat().id}
+                    index={indexChannel() === chat().id}
+                    open={() => { void openChat(chat(), indexChannel() === chat().id ? "pinned" : undefined); }} />}
+                </For>
+              </ul>
+              <Show when={!matchingChats().length && !loadingChats() && !chatLoadError()}>
+                <p class="list-empty" role="status">{search().trim() ? "No chats match." :
+                  folder() ? "No chats in this folder." : "No chats yet."}</p>
+              </Show>
+              <Show when={loadingChats()}><p class="list-empty" role="status">Loading chats…</p></Show>
+              <Show when={chatLoadError()}>
+                <p class="list-empty error-text" role="alert">{chatLoadError()}</p>
+              </Show>
+              <Show when={!loadingChats() && (moreChats() || chatLoadError())}>
+                <button class="text-action list-action" type="button" onClick={() => { void loadMoreChats(); }}>
+                  {chatLoadError() ? "Retry loading chats" : "Load more chats"}
+                </button>
+              </Show>
+              <Show when={listError()}><p class="list-empty error-text" role="alert">{listError()}</p></Show>
+            </div>
+            <Show when={indexBusy() === folderId() || indexPending() || indexError() || currentSetupError()}>
+              <div class="sidebar-foot" aria-label="Index status">
+                <Show when={indexBusy() === folderId()}>
+                  <p role="status">Preparing index channel…</p>
+                </Show>
+                <Show when={indexPending()}>
+                  <p role="status">{indexPending()} pending index {indexPending() === 1 ? "update" : "updates"}</p>
+                </Show>
+                <Show when={indexError()}>
+                  <p class="error-text" role="alert">{indexError()}</p>
+                  <button class="text-action" type="button" onClick={() => { void indexing?.drain(); }}>Retry index</button>
+                </Show>
+                <Show when={currentSetupError()}>
+                  {(problem) => <>
+                    <p class="error-text" role="alert">{problem().text}</p>
+                    <Show when={problem().retry}>
+                      <button class="text-action" type="button" disabled={Boolean(indexBusy())}
+                        onClick={() => { void createIndex(); }}>Retry index setup</button>
+                    </Show>
+                  </>}
+                </Show>
+              </div>
+            </Show>
+          </aside>
+
+          <section class="conversation" aria-label="Conversation" onKeyDown={(event) => {
+            if (event.key === "Escape" && findMode()) {
+              event.preventDefault();
+              closeFind();
+            }
+          }}>
+            <Show when={active()} fallback={
+              <div class="conversation-empty">
+                <span class="empty-symbol" aria-hidden="true"><span class="icon icon--layers" /></span>
+                <h2>Open a conversation</h2>
+                <p>Select a chat from this folder.</p>
+              </div>
+            }>
+              {(chat) => <>
+                <header class="conversation-heading">
+                  <button class="mobile-back" type="button" aria-label={findMode() ? "Back to conversation" : "Back to chats"}
+                    onClick={backFromConversation}>
+                    <span class="icon icon--back" aria-hidden="true" />
+                  </button>
+                  <ChatAvatar client={telegram!} chat={chat()} />
+                  <div class="conversation-name">
+                    <h2 tabindex={-1} ref={(element) => { conversationTitle = element; }}>{chat().title}</h2>
+                    <p>{chat().id === indexChannel() ? "Folder index" : chat().kind}</p>
+                  </div>
+                  <div class="conversation-actions" role="group" aria-label="Chat tools">
+                    <button id="tool-search" class="pane-button" type="button" aria-pressed={findMode() === "Search" ? "true" : "false"}
+                      onClick={() => findMode() === "Search" ? closeFind() : setFindMode("Search")}>
+                      <span class="icon icon--search" aria-hidden="true" />Search
+                    </button>
+                    <button id="tool-files" class="pane-button" type="button" aria-pressed={findMode() === "Files" ? "true" : "false"}
+                      onClick={() => findMode() === "Files" ? closeFind() : setFindMode("Files")}>
+                      <span class="icon icon--file" aria-hidden="true" />Files
+                    </button>
+                    <Show when={wideWorkspace()}>
+                      <button id="tool-details" class="icon-button" type="button" aria-label="Chat details"
+                        title="Chat details" aria-expanded={detailsOpen() ? "true" : "false"}
+                        onClick={() => setDetailsOpen((open) => !open)}>
+                        <span class="icon icon--panel" aria-hidden="true" />
+                      </button>
+                    </Show>
+                  </div>
+                </header>
+
+                <div class="conversation-body">
+                  <div class="conversation-content" inert={Boolean(findMode())}>
+                    <div class="message-scroll" ref={(element) => { scrollPane = element; }}
+                      role="region" aria-label="Message history" tabindex={0}>
+                      <div class="message-list">
+                        <Show when={jumped()}>
+                          <button class="text-action history-action" type="button"
+                            onClick={() => { void openChat(chat(), undefined, true); }}>Back to latest messages</button>
+                        </Show>
+                        <Show when={moreHistory()}>
+                          <Show when={earlierError()}><p class="list-empty error-text" role="alert">{earlierError()}</p></Show>
+                          <button class="text-action history-action" type="button" disabled={historyBusy()}
+                            onClick={() => { void loadEarlier(); }}>
+                            {historyBusy() ? "Loading…" : earlierError() ? "Retry earlier messages" : "Load earlier messages"}
+                          </button>
+                        </Show>
+                        <Show when={messages().length === 0 && !historyError()}>
+                          <p class="list-empty" role="status">{historyBusy() ? "Loading messages…" : "No messages yet."}</p>
+                        </Show>
+                        <For each={messages()} keyed={(message) => message.id}>
+                          {(message, index) => {
+                            const postRef = messageRef(() => chat().id, () => message().id);
+                            const photo = () => {
+                              const file = message().attachment;
+                              return file?.isImage && !message().delivery ? file : undefined;
+                            };
+                            const day = () => messageDay(message().timestamp);
+                            const following = () => messages().length - 1 - index();
+                            const ad = () => ads().space > 0 && following() > 0 && following() % ads().space === 0
+                              ? ads().messages[following() / ads().space - 1] : undefined;
+                            return <>
+                              <Show when={index() === 0 || day() !== messageDay(messages()[index() - 1]?.timestamp ?? 0)}>
+                                <div class="day-label"><span>{day()}</span></div>
+                              </Show>
+                              <article id={`message-${message().id}`} tabindex={-1}
+                                class={{ message: true, "message--outgoing": message().outgoing, "message--jumped": jumped() === message().id }}
+                                ref={postRef}>
+                                <Show when={chat().kind === "Group" && !message().outgoing && message().sender}>
+                                  {(sender) => <span class="avatar avatar--sender" aria-hidden="true">{initials(sender())}</span>}
+                                </Show>
+                                <div class={{ bubble: true, "photo-bubble": Boolean(photo()) }}>
+                                  <Show when={chat().kind === "Group" && !message().outgoing && message().sender}>
+                                    <strong class="message-sender">{message().sender}</strong>
+                                  </Show>
+                                  <Show when={photo()} keyed>
+                                    {(file) => <PhotoMessage file={file} client={telegram!} autoLoad={preferences().inlineImages}
+                                      protected={Boolean(message().protected)} alt={message().text || file.name} />}
+                                  </Show>
+                                  <Show when={!photo() && message().attachment}>
+                                    {(file) => <div class="message-attachment">
+                                      <Show when={preferences().inlineImages && !message().delivery && file().image} keyed>
+                                        {(image) => <InlineImage client={telegram!} image={image} alt={file().name} />}
+                                      </Show>
+                                      <strong>{file().name}</strong>
+                                      <span>{file().kind} · {fileSize(file().size)}</span>
+                                      <Show when={!message().protected}>
+                                        <button class="text-action" type="button" disabled={downloading().has(file().id)}
+                                          onClick={() => { void download(file()); }}>
+                                          {downloading().has(file().id) ? "Downloading…" : "Download"}
+                                        </button>
+                                      </Show>
+                                    </div>}
+                                  </Show>
+                                  <Show when={!photo() && message().text}>
+                                    <p><For each={messageSegments(message())}>
+                                      {(piece) => piece.url ? <a href={piece.url} target="_blank" rel="noopener noreferrer"
+                                        onClick={(event) => navigateMessageLink(event, piece.url!)}>{piece.text}</a> : piece.text}
+                                    </For></p>
+                                  </Show>
+                                  <Show when={message().linkPreview}>
+                                    {(card) => <a class="link-card" href={card().url} target="_blank" rel="noopener noreferrer"
+                                      onClick={(event) => navigateMessageLink(event, card().url)}>
+                                      <small>{card().site}</small>
+                                      <Show when={card().title}><strong>{card().title}</strong></Show>
+                                      <Show when={card().description}><span class="link-description">{card().description}</span></Show>
+                                      <Show when={preferences().inlineImages && card().image} keyed>
+                                        {(image) => <InlineImage client={telegram!} image={image} alt="" />}
+                                      </Show>
+                                    </a>}
+                                  </Show>
+                                  <time datetime={new Date(message().timestamp).toISOString()}>
+                                    {messageTime(message().timestamp)}{message().delivery ? ` · ${message().delivery}` : ""}
+                                  </time>
+                                </div>
+                              </article>
+                              <Show when={ad()} keyed>{(item) => <Sponsor ad={item} chatId={chat().id} />}</Show>
+                            </>;
+                          }}
+                        </For>
+                        <Show when={ads().space === 0 && ads().messages[0]} keyed>
+                          {(ad) => <Sponsor ad={ad} chatId={chat().id} />}
+                        </Show>
+                        <Show when={historyError()}>
+                          {(failure) => <div class="history-error">
+                            <p class="list-empty error-text" role="alert">{failure().text}</p>
+                            <button class="text-action" type="button" onClick={() => {
+                              void openChat(chat(), failure().start, true);
+                            }}>Retry loading conversation</button>
+                          </div>}
+                        </Show>
+                        <Show when={conversationError()}>
+                          <p class="list-empty error-text" role="alert">{conversationError()}</p>
+                        </Show>
+                      </div>
+                    </div>
+
+                    <Show when={chat().writable} fallback={<p class="channel-note">Posting is unavailable in this chat.</p>}>
+                      <form class="composer" onSubmit={(event) => { void sendMessage(event); }}>
+                        <Show when={upload()}>
+                          {(transfer) => <div class="upload-status" role="status">
+                            <span>{transfer().item.file.name}</span>
+                            <Show when={transfer().error} fallback={<>
+                              <progress max="100" value={transfer().percent} aria-label="Upload progress" />
+                              <span>{transfer().percent === undefined ? "Uploading…" :
+                                transfer().percent === 100 ? "Confirming…" : transfer().percent + "%"}</span>
+                            </>}>
+                              {(error) => <>
+                                <span class="error-text">{error()}</span>
+                                <button type="button" class="text-action" disabled={!!draft() || sending()}
+                                  onClick={() => {
+                                    setAttachment(transfer().item.file, transfer().item.kind);
+                                    updateDraft(transfer().caption);
+                                    clearUpload(chat().id);
+                                  }}>Restore draft</button>
+                                <button type="button" class="text-action" onClick={() => clearUpload(chat().id)}>Dismiss</button>
+                              </>}
+                            </Show>
+                          </div>}
+                        </Show>
+                        <Show when={attachment()}>
+                          {(item) => <div class="attachment-draft">
+                            <span>{item().file.name} · {fileSize(item().file.size)}</span>
+                            <Show when={preferences().optimizePhotos && item().kind === "Photos" &&
+                              item().file.type === "image/jpeg" && item().file.size >= 1024 * 1024}>
+                              <span>JPEG optimization on</span>
+                            </Show>
+                            <select aria-label="Send attachment as" value={item().kind} disabled={sending()}
+                              onChange={(event) => setAttachment(item().file, event.currentTarget.value as FileKind)}>
+                              <For each={fileKinds}>{(kind) => <option value={kind}>{kind}</option>}</For>
+                            </select>
+                            <button class="text-action" type="button" disabled={sending()}
+                              onClick={() => setAttachment(undefined)}>Remove</button>
+                          </div>}
+                        </Show>
+                        <div class="composer-line">
+                          <label class="pane-button attach-button">
+                            Attach
+                            <input class="sr-only" type="file" disabled={sending() || Boolean(upload())} aria-label="Attach a file"
+                              onChange={(event) => {
+                                setAttachment(event.currentTarget.files?.[0]);
+                                event.currentTarget.value = "";
+                              }} />
+                          </label>
+                          <textarea rows="1" aria-label="Message" placeholder={attachment() ? "Add a caption…" : "Write a message…"} value={draft()}
+                            onInput={(event) => { updateDraft(event.currentTarget.value, true); }}
+                            onKeyDown={(event) => {
+                              if (preferences().enterSends && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+                                event.preventDefault();
+                                event.currentTarget.form?.requestSubmit();
+                              }
+                            }} />
+                          <button class="send-button" type="submit" disabled={(!draft().trim() && !attachment()) || sending()}>
+                            <span>{uploadLabel()}</span>
+                            <span class="icon icon--send" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </form>
+                    </Show>
+                  </div>
+                  <Show when={findMode()} keyed>
+                    {(mode) => <div class="conversation-tools">
+                      <ChatFind chatId={chat().id} mode={mode} client={telegram!} downloading={downloading()}
+                        open={(message) => { void openChat(chat(), { message }); }} download={(file) => { void download(file); }}
+                        close={closeFind} />
+                      <Show when={conversationError()}>
+                        <p class="list-empty error-text" role="alert">{conversationError()}</p>
+                      </Show>
+                    </div>}
+                  </Show>
+                </div>
+              </>}
+            </Show>
+          </section>
+          <Show when={detailsChat()} keyed>
+            {(id) => <ChatDetails inlineImages={preferences().inlineImages} chatId={id} client={telegram!} close={closeDetails} files={() => setFindMode("Files")}
+              open={(message) => {
+                const chat = active();
+                if (chat) void openChat(chat, { message });
+              }} />}
+          </Show>
+        </main>
+      </Show>
+    </div>
+  );
+}
