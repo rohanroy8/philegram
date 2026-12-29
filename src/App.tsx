@@ -107,15 +107,14 @@ export function App() {
       setConnectionNotice("Waiting for network");
       return;
     }
-    if (state === "Connected") {
+    if (state === "Connected" || state === "Syncing") {
       setConnectionNotice("");
       return;
     }
-    const label = state === "Syncing" ? "Updating" : "Connecting";
     connectionTimer = window.setTimeout(() => {
       connectionTimer = undefined;
-      if (!offline() && connection() !== "Connected") setConnectionNotice(label);
-    }, 1500);
+      if (!offline() && connection() === "Connecting") setConnectionNotice("Connecting");
+    }, 4000);
   }
   const [authError, setAuthError] = createSignal("");
   const [loginBusy, setLoginBusy] = createSignal(false);
@@ -933,14 +932,6 @@ export function App() {
         </div>
         <Show when={auth() === "ready"}>
           <div class="account-bar">
-            <Show when={connectionNotice()}>
-              {(label) => (
-                <span class="connection-status" role="status" aria-live="polite">
-                  <span class="connection-spinner" aria-hidden="true" />
-                  {label()}
-                </span>
-              )}
-            </Show>
             <button class="text-action" type="button" onClick={() => setAccountPage("Profile")}>Profile</button>
           </div>
         </Show>
