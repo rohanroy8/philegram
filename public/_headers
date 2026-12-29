@@ -1,0 +1,16 @@
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/tdweb/tdweb.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/tdweb/*.wasm
+  Cache-Control: public, max-age=31536000, immutable
+
+/tdweb/*.worker.js
+  Cache-Control: public, max-age=31536000, immutable
