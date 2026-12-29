@@ -1,1 +1,50 @@
+name: Deploy to Cloudflare Pages
 
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - name: Checkout Philegram
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Download TDWeb runtime from tdweb-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p public/tdweb
+          if ! gh release download tdweb-latest -p tdweb-dist.tar.gz -O tdweb-dist.tar.gz -R "${{ github.repository }}"; then
+            echo "Missing tdweb-latest release asset. Run the 'Build TDWeb' workflow first." >&2
+            exit 1
+          fi
+          tar -xzf tdweb-dist.tar.gz -C public/tdweb
+          rm -f tdweb-dist.tar.gz
+
+      - name: Install, test, and build
+        env:
+          VITE_TELEGRAM_API_ID: ${{ secrets.VITE_TELEGRAM_API_ID }}
+          VITE_TELEGRAM_API_HASH: ${{ secrets.VITE_TELEGRAM_API_HASH }}
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=philegram
