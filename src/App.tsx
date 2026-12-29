@@ -22,11 +22,11 @@ const config = {
 const configured = Number.isSafeInteger(config.apiId) && config.apiId > 0 && /^[a-f\d]{32}$/i.test(config.apiHash);
 
 const loginFields = {
-  phone: { label: "Phone number", type: "tel", autocomplete: "tel", button: "Continue" },
-  code: { label: "Telegram code", type: "text", autocomplete: "one-time-code", button: "Verify code" },
-  password: { label: "Two-step verification password", type: "password", autocomplete: "current-password", button: "Sign in" },
-  email: { label: "Email address", type: "email", autocomplete: "email", button: "Send email code" },
-  "email-code": { label: "Email code", type: "text", autocomplete: "one-time-code", button: "Verify email code" },
+  phone: { label: "Phone number", subtitle: "Sign in with your Telegram phone number", type: "tel", autocomplete: "tel", button: "Continue" },
+  code: { label: "Telegram code", subtitle: "Enter the verification code sent to your Telegram app", type: "text", autocomplete: "one-time-code", button: "Verify code" },
+  password: { label: "Password", subtitle: "Enter your two-step verification password", type: "password", autocomplete: "current-password", button: "Sign in" },
+  email: { label: "Email address", subtitle: "Enter your email address to verify your account", type: "email", autocomplete: "email", button: "Send email code" },
+  "email-code": { label: "Email code", subtitle: "Enter the verification code sent to your email", type: "text", autocomplete: "one-time-code", button: "Verify email code" },
 } as const;
 type LoginField = keyof typeof loginFields;
 
@@ -887,7 +887,7 @@ export function App() {
 
   return (
     <div class={{ shell: true, "shell--workspace": auth() === "ready", "shell--chat": auth() === "ready" && mobileOpen() }}>
-      <header class="topbar" inert={!!accountPage()}>
+      <Show when={auth() === "ready"}><header class="topbar" inert={!!accountPage()}>
         <div class="brand">
           <Show when={auth() === "ready"} fallback={<span class="brand-mark" aria-hidden="true"><i /><i /><i /></span>}>
             <button class="brand-mark" type="button" aria-label="Open menu" onClick={() => setAccountPage("Menu")}>
@@ -903,10 +903,10 @@ export function App() {
           </div>
         </Show>
       </header>
-
+</Show>
       <Show when={auth() === "ready"} fallback={
-        <main class="signin">
-          <h1>{configured ? "Connect to Telegram" : "Set up Telegram"}</h1>
+        <div class="signin-wrap"><main class="signin">
+          <div class="signin-head"><h1>{configured ? "Welcome back" : "Set up Telegram"}</h1><Show when={authField()}>{(field) => <p class="signin-subtitle">{field().subtitle}</p>}</Show></div>
           <Show when={!configured}>
             <Show
               when={import.meta.env.DEV}
@@ -957,7 +957,7 @@ export function App() {
               </button>
             </Show>
           </div>
-        </main>
+        </main><p class="signin-note">Your Telegram session stays stored locally in this browser.</p></div>
       }>
         <main class={{ workspace: true, "workspace--conversation": mobileOpen(), "workspace--details": Boolean(detailsChat()) }}>
           <Show when={accountPage()}>
