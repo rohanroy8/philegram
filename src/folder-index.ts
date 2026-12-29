@@ -101,7 +101,12 @@ export class FolderIndex {
     for (const key of Object.keys(localStorage)) {
       if (!key.startsWith(this.queuePrefix)) continue;
       const value = localStorage.getItem(key);
-      if (value) jobs.set(key, JSON.parse(value) as IndexJob);
+      if (!value) continue;
+      try {
+        jobs.set(key, JSON.parse(value) as IndexJob);
+      } catch {
+        localStorage.removeItem(key);
+      }
     }
     return [...jobs].sort(([, a], [, b]) => a.timestamp - b.timestamp || Number(a.messageId) - Number(b.messageId));
   }
