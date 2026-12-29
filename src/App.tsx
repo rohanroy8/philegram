@@ -908,8 +908,13 @@ export function App() {
         <main class="signin">
           <h1>{configured ? "Connect to Telegram" : "Set up Telegram"}</h1>
           <Show when={!configured}>
-            <p>Add your Telegram application ID and hash to <code>.env.local</code>, then restart the app.</p>
-            <a class="text-action" href="https://my.telegram.org/apps" target="_blank" rel="noopener noreferrer">Register a Telegram app</a>
+            <Show
+              when={import.meta.env.DEV}
+              fallback={<p>This Philegram deployment is missing its Telegram API configuration. Please contact the site administrator.</p>}
+            >
+              <p>Add your Telegram application ID and hash to <code>.env.local</code>, then restart the app.</p>
+              <a class="text-action" href="https://my.telegram.org/apps" target="_blank" rel="noopener noreferrer">Register a Telegram app</a>
+            </Show>
           </Show>
           <Show when={configured && auth() === "starting" && !authError()}>
             <p role="status">Starting Telegram…</p>
