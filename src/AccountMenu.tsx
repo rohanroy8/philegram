@@ -1,5 +1,17 @@
 import { For, Show, createSignal, onSettled } from "solid-js";
-import { errorText, type NotificationScope, type Device, type Account, type Telegram } from "./telegram";
+import {
+  errorText,
+  type Account,
+  type ArchiveSettings,
+  type Device,
+  type NotificationDetail,
+  type NotificationScope,
+  type PrivacyAudience,
+  type PrivacySettingKey,
+  type PrivacyState,
+  type StorageUsage,
+  type Telegram,
+} from "./telegram";
 import { Avatar } from "./InlineImage";
 
 const settings = {
@@ -8,6 +20,29 @@ const settings = {
   optimizePhotos: "Reduce large JPEG photos before sending",
   enterSends: "Press Enter to send",
 };
+
+const privacyFields: Array<{ key: PrivacySettingKey; label: string; allowNobody: boolean }> = [
+  { key: "ShowPhoneNumber", label: "Phone Number", allowNobody: true },
+  { key: "AllowFindingByPhoneNumber", label: "Find by Phone Number", allowNobody: false },
+  { key: "ShowStatus", label: "Last Seen & Online", allowNobody: true },
+  { key: "ShowProfilePhoto", label: "Profile Photos", allowNobody: true },
+  { key: "ShowBio", label: "Bio", allowNobody: true },
+  { key: "ShowLinkInForwardedMessages", label: "Forwarded Messages", allowNobody: true },
+  { key: "AllowCalls", label: "Calls", allowNobody: true },
+  { key: "AllowChatInvites", label: "Groups & Channels", allowNobody: true },
+];
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[index]}`;
+}
 
 export type Preferences = Record<keyof typeof settings, boolean>;
 export type AccountPage = "Menu" | "Profile" | "Settings";
@@ -42,6 +77,8 @@ export function AccountMenu(props: {
   const [bio, setBio] = createSignal<string>();
   const [bioError, setBioError] = createSignal("");
   const [devices, setDevices] = createSignal<Device[]>();
+  const [terminatingId, setTerminatingId] = createSignal("");
+  const [confirmTerminateAll, setConfirmTerminateAll] = createSignal(false);
   const [failure, setFailure] = createSignal("");
   const [saving, setSaving] = createSignal(false);
   let backButton: HTMLButtonElement | undefined;
@@ -56,8 +93,40 @@ export function AccountMenu(props: {
 
   async function loadDevices() {
     setFailure("");
+    setConfirmTerminateAll(false);
     try { setDevices(await props.client.devices()); }
     catch (error) { setFailure(errorText(error)); }
+  }
+
+  async function terminateSession(id: string) {
+    if (terminatingId()) return;
+    setTerminatingId(id);
+    setFailure("");
+    try {
+      await props.client.terminateDevice(id);
+      if (closed) return;
+      setDevices((list) => list?.filter((d) => d.id !== id));
+    } catch (error) {
+      setFailure(errorText(error));
+    } finally {
+      setTerminatingId("");
+    }
+  }
+
+  async function terminateAllOther() {
+    if (terminatingId()) return;
+    setTerminatingId("all");
+    setFailure("");
+    try {
+      await props.client.terminateOtherDevices();
+      if (closed) return;
+      setConfirmTerminateAll(false);
+      setDevices((list) => list?.filter((d) => d.is_current));
+    } catch (error) {
+      setFailure(errorText(error));
+    } finally {
+      setTerminatingId("");
+    }
   }
 
   onSettled(() => {
@@ -73,6 +142,7 @@ export function AccountMenu(props: {
   function navigate(next?: Page) {
     if (!next && !stack().length) return props.close();
     setFailure("");
+    setConfirmTerminateAll(false);
     setStack((pages) => next ? [...pages, next] : pages.slice(0, -1));
     if (scroll) scroll.scrollTop = 0;
     backButton?.focus();
@@ -118,6 +188,8 @@ export function AccountMenu(props: {
       {label}
     </button>;
   }
+
+  const otherDevices = () => (devices() ?? []).filter((d) => !d.is_current);
 
   return <aside class="account-panel" aria-labelledby="account-title" onKeyDown={(event) => {
     if (event.key === "Escape" && !saving()) { event.preventDefault(); navigate(); }
@@ -181,36 +253,82 @@ export function AccountMenu(props: {
           <button class="account-primary" type="submit" disabled={saving()}>{saving() ? "Saving…" : "Save"}</button>
         </form>
       </Show>
-      <Show when={page() === "General Settings" || page() === "Data and Storage"}>
+      <Show when={page() === "General Settings"}>
         <section class="account-group">
-          <For each={page() === "General Settings" ? ["enterSends", "linkPreviews"] as const : ["inlineImages", "optimizePhotos"] as const}>
+          <h3 class="account-section-title">Messaging (this browser)</h3>
+          <For each={["enterSends", "linkPreviews"] as const}>
             {(key) => <label class="preference">
               {settings[key]}
               <input type="checkbox" role="switch" checked={props.preferences[key]}
                 onChange={(event) => change(key, event.currentTarget.checked)} />
             </label>}
           </For>
-          <Show when={page() === "Data and Storage"}><p>JPEG photos over 1 MB can be reduced to 1920 px on the longest side. Send as a document to keep the original.</p></Show>
-          <p>These preferences apply to this browser.</p>
           <Show when={storageError()}><p role="alert">Changes apply to this session only.</p></Show>
         </section>
+        <ArchiveSection client={props.client} />
+      </Show>
+      <Show when={page() === "Data and Storage"}>
+        <section class="account-group">
+          <h3 class="account-section-title">Media (this browser)</h3>
+          <For each={["inlineImages", "optimizePhotos"] as const}>
+            {(key) => <label class="preference">
+              {settings[key]}
+              <input type="checkbox" role="switch" checked={props.preferences[key]}
+                onChange={(event) => change(key, event.currentTarget.checked)} />
+            </label>}
+          </For>
+          <p>JPEG photos over 1 MB can be reduced to 1920 px on the longest side. Send as a document to keep the original.</p>
+          <Show when={storageError()}><p role="alert">Changes apply to this session only.</p></Show>
+        </section>
+        <StorageSection client={props.client} />
       </Show>
       <Show when={page() === "Privacy and Security"}><Privacy client={props.client} /></Show>
       <Show when={page() === "Notifications"}>
+        <Notification client={props.client} scope="PrivateChats" label="Private Chats" />
+        <Notification client={props.client} scope="GroupChats" label="Groups" />
+        <Notification client={props.client} scope="ChannelChats" label="Channels" />
         <section class="account-group">
-          <Notification client={props.client} scope="PrivateChats" label="Private Chats" />
-          <Notification client={props.client} scope="GroupChats" label="Groups" />
-          <Notification client={props.client} scope="ChannelChats" label="Channels" />
           <p>These defaults sync across Telegram. Individual chat overrides still apply. Turning notifications on clears an existing timed mute.</p>
         </section>
       </Show>
       <Show when={page() === "Devices"}>
+        <Show when={otherDevices().length > 0}>
+          <section class="account-group">
+            <Show
+              when={confirmTerminateAll()}
+              fallback={
+                <button type="button" class="account-row danger" disabled={Boolean(terminatingId())}
+                  onClick={() => setConfirmTerminateAll(true)}>
+                  Terminate all other sessions ({otherDevices().length})
+                </button>
+              }
+            >
+              <p>Sign out all {otherDevices().length} other active sessions?</p>
+              <button type="button" class="account-row danger" disabled={Boolean(terminatingId())}
+                onClick={() => void terminateAllOther()}>
+                {terminatingId() === "all" ? "Terminating…" : "Confirm terminate all"}
+              </button>
+              <button type="button" class="account-row" disabled={Boolean(terminatingId())}
+                onClick={() => setConfirmTerminateAll(false)}>
+                Cancel
+              </button>
+            </Show>
+          </section>
+        </Show>
         <section class="account-group">
           <Show when={!devices() && !failure()}><p>Loading devices…</p></Show>
-          <For each={devices() ?? []}>{(device) => <div class="account-device">
-            <strong>{device.device_model}</strong>
-            <p>{device.application_name} {device.application_version}</p>
-            <p>{[device.location, device.is_current ? "This device" : new Date(device.last_active_date * 1000).toLocaleString()].filter(Boolean).join(" · ")}</p>
+          <For each={devices() ?? []}>{(device) => <div class="account-device account-device-row">
+            <div>
+              <strong>{device.device_model}</strong>
+              <p>{device.application_name} {device.application_version}</p>
+              <p>{[device.location, device.is_current ? "This device" : new Date(device.last_active_date * 1000).toLocaleString()].filter(Boolean).join(" · ")}</p>
+            </div>
+            <Show when={!device.is_current}>
+              <button type="button" class="account-chip danger" disabled={Boolean(terminatingId())}
+                onClick={() => void terminateSession(device.id)}>
+                {terminatingId() === device.id ? "Ending…" : "End"}
+              </button>
+            </Show>
           </div>}</For>
           <Show when={failure()}><button type="button" class="account-row" onClick={() => void loadDevices()}>Retry</button></Show>
         </section>
@@ -230,50 +348,288 @@ export function AccountMenu(props: {
   </aside>;
 }
 
-function Privacy(props: { client: Telegram }) {
-  const [items, setItems] = createSignal<string[][]>();
+function ArchiveSection(props: { client: Telegram }) {
+  const [state, setState] = createSignal<ArchiveSettings>();
+  const [pending, setPending] = createSignal(true);
   const [failure, setFailure] = createSignal("");
+
   async function load() {
+    setPending(true);
     setFailure("");
-    try { setItems(await props.client.privacyOverview()); }
+    try { setState(await props.client.archiveSettings()); }
     catch (error) { setFailure(errorText(error)); }
+    finally { setPending(false); }
   }
+
+  async function toggle(key: keyof ArchiveSettings, checked: boolean) {
+    const current = state();
+    if (!current || pending()) return;
+    const next = { ...current, [key]: checked };
+    setPending(true);
+    setFailure("");
+    try {
+      await props.client.setArchiveSettings(next);
+      setState(next);
+    } catch (error) {
+      setFailure(errorText(error));
+    } finally {
+      setPending(false);
+    }
+  }
+
   onSettled(() => { void load(); });
+
   return <section class="account-group">
-    <Show when={!items() && !failure()}><p>Loading privacy settings…</p></Show>
-    <For each={items() ?? []}>{([name, value]) => <div class="account-device">
-      <strong>{name}</strong><p>{value}</p>
-    </div>}</For>
-    <Show when={items()}><p>Use the official Telegram app to change these settings or review custom exceptions.</p></Show>
-    <Show when={failure()}><p role="alert">{failure()}</p>
+    <h3 class="account-section-title">Archive & Chat List (synced)</h3>
+    <Show when={!state() && !failure()}><p>Loading archive settings…</p></Show>
+    <Show when={state()}>
+      {(current) => <>
+        <label class="preference">Archive and mute new chats from non-contacts
+          <input type="checkbox" role="switch" disabled={pending()} checked={current().archiveAndMuteUnknown}
+            onChange={(event) => void toggle("archiveAndMuteUnknown", event.currentTarget.checked)} />
+        </label>
+        <label class="preference">Keep unmuted chats archived
+          <input type="checkbox" role="switch" disabled={pending()} checked={current().keepUnmutedArchived}
+            onChange={(event) => void toggle("keepUnmutedArchived", event.currentTarget.checked)} />
+        </label>
+        <label class="preference">Keep archived chats from folders
+          <input type="checkbox" role="switch" disabled={pending()} checked={current().keepFoldersArchived}
+            onChange={(event) => void toggle("keepFoldersArchived", event.currentTarget.checked)} />
+        </label>
+      </>}
+    </Show>
+    <Show when={failure()}>
+      <p role="alert">{failure()}</p>
       <button class="account-row" type="button" onClick={() => void load()}>Retry</button>
     </Show>
   </section>;
 }
 
+function StorageSection(props: { client: Telegram }) {
+  const [usage, setUsage] = createSignal<StorageUsage>();
+  const [busy, setBusy] = createSignal(true);
+  const [failure, setFailure] = createSignal("");
+
+  async function load() {
+    setBusy(true);
+    setFailure("");
+    try { setUsage(await props.client.storageUsage()); }
+    catch (error) { setFailure(errorText(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function clearCache() {
+    if (busy()) return;
+    setBusy(true);
+    setFailure("");
+    try { setUsage(await props.client.clearStorageCache()); }
+    catch (error) { setFailure(errorText(error)); }
+    finally { setBusy(false); }
+  }
+
+  onSettled(() => { void load(); });
+
+  return <section class="account-group">
+    <h3 class="account-section-title">Local Cache</h3>
+    <Show when={!usage() && !failure()}><p>Checking local storage…</p></Show>
+    <Show when={usage()}>
+      {(stats) => <>
+        <div class="account-device">
+          <strong>Cached media</strong>
+          <p>{formatBytes(stats().filesSize)} across {stats().fileCount} {stats().fileCount === 1 ? "file" : "files"}</p>
+        </div>
+        <div class="account-device">
+          <strong>Local message database</strong>
+          <p>{formatBytes(stats().databaseSize)}</p>
+        </div>
+        <button type="button" class="account-row danger" disabled={busy()} onClick={() => void clearCache()}>
+          {busy() ? "Clearing cache…" : "Clear cached media"}
+        </button>
+      </>}
+    </Show>
+    <Show when={failure()}>
+      <p role="alert">{failure()}</p>
+      <button class="account-row" type="button" onClick={() => void load()}>Retry</button>
+    </Show>
+  </section>;
+}
+
+function Privacy(props: { client: Telegram }) {
+  const [state, setState] = createSignal<PrivacyState>();
+  const [busy, setBusy] = createSignal(true);
+  const [failure, setFailure] = createSignal("");
+
+  async function load() {
+    setBusy(true);
+    setFailure("");
+    try { setState(await props.client.privacyState()); }
+    catch (error) { setFailure(errorText(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function updateRule(key: PrivacySettingKey, value: Exclude<PrivacyAudience, "Custom">) {
+    if (busy()) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      await props.client.setPrivacyRule(key, value);
+      setState((prev) => prev ? { ...prev, rules: { ...prev.rules, [key]: value } } : prev);
+    } catch (error) {
+      setFailure(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateAutoDelete(seconds: number) {
+    if (busy()) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      await props.client.setDefaultAutoDelete(seconds);
+      setState((prev) => prev ? { ...prev, autoDeleteSeconds: seconds } : prev);
+    } catch (error) {
+      setFailure(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateAccountTtl(days: number) {
+    if (busy()) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      await props.client.setAccountTtl(days);
+      setState((prev) => prev ? { ...prev, accountTtlDays: days } : prev);
+    } catch (error) {
+      setFailure(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  onSettled(() => { void load(); });
+
+  return <>
+    <Show when={!state() && !failure()}>
+      <section class="account-group"><p>Loading privacy settings…</p></section>
+    </Show>
+    <Show when={state()}>
+      {(current) => <>
+        <section class="account-group">
+          <h3 class="account-section-title">Security</h3>
+          <div class="account-device">
+            <strong>Two-Step Verification</strong>
+            <p>{current().twoStep ? "On" : "Off"}</p>
+          </div>
+          <label class="account-select">
+            <span>Auto-delete new chats</span>
+            <select disabled={busy()} value={String(current().autoDeleteSeconds)}
+              onChange={(event) => void updateAutoDelete(Number(event.currentTarget.value))}>
+              <option value="0">Off</option>
+              <option value="86400">1 day</option>
+              <option value="604800">1 week</option>
+              <option value="2678400">1 month</option>
+            </select>
+          </label>
+          <label class="account-select">
+            <span>Delete account if away for</span>
+            <select disabled={busy()} value={String(current().accountTtlDays)}
+              onChange={(event) => void updateAccountTtl(Number(event.currentTarget.value))}>
+              <option value="30">1 month</option>
+              <option value="90">3 months</option>
+              <option value="180">6 months</option>
+              <option value="365">1 year</option>
+            </select>
+          </label>
+        </section>
+        <section class="account-group">
+          <h3 class="account-section-title">Privacy</h3>
+          <For each={privacyFields}>
+            {(field) => {
+              const value = () => current().rules[field.key];
+              return <label class="account-select">
+                <span>{field.label}</span>
+                <select disabled={busy()} value={value()} onChange={(event) => {
+                  const next = event.currentTarget.value as Exclude<PrivacyAudience, "Custom">;
+                  if (next === "Everybody" || next === "My contacts" || next === "Nobody") {
+                    void updateRule(field.key, next);
+                  }
+                }}>
+                  <Show when={value() === "Custom"}><option value="Custom" disabled>Custom</option></Show>
+                  <option value="Everybody">Everybody</option>
+                  <option value="My contacts">My contacts</option>
+                  <Show when={field.allowNobody}><option value="Nobody">Nobody</option></Show>
+                </select>
+              </label>;
+            }}
+          </For>
+          <p>Selecting a preset replaces custom per-user exceptions. Manage Two-Step Verification passwords in an official Telegram app.</p>
+        </section>
+      </>}
+    </Show>
+    <Show when={failure()}>
+      <section class="account-group">
+        <p role="alert">{failure()}</p>
+        <button class="account-row" type="button" onClick={() => void load()}>Retry</button>
+      </section>
+    </Show>
+  </>;
+}
+
 function Notification(props: { client: Telegram; scope: NotificationScope; label: string }) {
-  const [enabled, setEnabled] = createSignal<boolean>();
+  const [detail, setDetail] = createSignal<NotificationDetail>();
   const [pending, setPending] = createSignal(true);
   const [failure, setFailure] = createSignal("");
-  async function sync(value?: boolean) {
+
+  async function load() {
     setPending(true);
     setFailure("");
-    try { setEnabled(await props.client.notifications(props.scope, value)); }
+    try { setDetail(await props.client.notificationDetail(props.scope)); }
     catch (error) { setFailure(errorText(error)); }
     finally { setPending(false); }
   }
-  onSettled(() => { void sync(); });
-  return <>
-    <label class="preference">{props.label}
-      <input type="checkbox" role="switch" disabled={pending() || enabled() === undefined}
-        checked={enabled() === true} onChange={(event) => {
-          const next = event.currentTarget.checked;
-          event.currentTarget.checked = enabled() === true;
-          void sync(next);
-        }} />
-    </label>
-    <Show when={failure()}><p role="alert">{failure()}</p>
-      <button class="account-row" type="button" onClick={() => void sync()}>Reload {props.label}</button>
+
+  async function update(patch: Partial<NotificationDetail>) {
+    if (pending()) return;
+    setPending(true);
+    setFailure("");
+    try { setDetail(await props.client.setNotificationDetail(props.scope, patch)); }
+    catch (error) { setFailure(errorText(error)); }
+    finally { setPending(false); }
+  }
+
+  onSettled(() => { void load(); });
+
+  return <section class="account-group">
+    <h3 class="account-section-title">{props.label}</h3>
+    <Show when={!detail() && !failure()}><p>Loading…</p></Show>
+    <Show when={detail()}>
+      {(current) => <>
+        <label class="preference">Notifications
+          <input type="checkbox" role="switch" disabled={pending()} checked={current().enabled}
+            onChange={(event) => void update({ enabled: event.currentTarget.checked })} />
+        </label>
+        <label class="preference">Show message preview
+          <input type="checkbox" role="switch" disabled={pending()} checked={current().showPreview}
+            onChange={(event) => void update({ showPreview: event.currentTarget.checked })} />
+        </label>
+        <Show when={props.scope === "GroupChats"}>
+          <label class="preference">Pinned messages
+            <input type="checkbox" role="switch" disabled={pending()} checked={current().pinnedMessages}
+              onChange={(event) => void update({ pinnedMessages: event.currentTarget.checked })} />
+          </label>
+          <label class="preference">Mentions
+            <input type="checkbox" role="switch" disabled={pending()} checked={current().mentions}
+              onChange={(event) => void update({ mentions: event.currentTarget.checked })} />
+          </label>
+        </Show>
+      </>}
     </Show>
-  </>;
+    <Show when={failure()}>
+      <p role="alert">{failure()}</p>
+      <button class="account-row" type="button" onClick={() => void load()}>Reload {props.label}</button>
+    </Show>
+  </section>;
 }
