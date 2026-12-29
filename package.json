@@ -9,7 +9,8 @@
     "check": "tsc --noEmit",
     "build": "npm run check && vite build",
     "preview": "vite preview",
-    "tdweb:build": "node scripts/build-tdweb.mjs"
+    "tdweb:build": "node scripts/build-tdweb.mjs",
+    "test": "node scripts/run-tests.mjs"
   },
   "dependencies": {
     "@solidjs/web": "^2.0.0",
