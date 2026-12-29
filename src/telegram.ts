@@ -1,4 +1,4 @@
-import { allChats, type Attachment, type AvatarPhoto, type Chat, type ChatKind, type FileKind, type Folder, type LinkPreview, type Message, type MessageLink, type PreviewImage } from "./inbox";
+import { allChats,  stripEmoji, type Attachment, type AvatarPhoto, type Chat, type ChatKind, type FileKind, type Folder, type LinkPreview, type Message, type MessageLink, type PreviewImage } from "./inbox";
 
 type TdObject = { "@type": string };
 type TdQuery = TdObject & Record<string, unknown>;
@@ -339,6 +339,7 @@ export class Telegram {
   private renderedChats: Chat[] = [];
   private disposed = false;
   private signedIn = false;
+  private connectionState = "Connecting";
 
   constructor(
     Client: TdClientConstructor,
@@ -779,7 +780,7 @@ export class Telegram {
   private formatChat(chat: TdChat): Chat {
     const status = this.supergroups.get(chat.type.supergroup_id ?? 0)?.status;
     return {
-      id: String(chat.id), title: chat.title || "Untitled chat", ...avatarPhoto(chat.photo), kind: kindOf(chat),
+      id: String(chat.id), title: stripEmoji( chat.title || "") || "Untitled chat", ...avatarPhoto(chat.photo), kind: kindOf(chat),
       preview: chat.last_message ? describeContent(chat.last_message.content) : "",
       timestamp: (chat.last_message?.date ?? 0) * 1000, unread: chat.unread_count,
       writable: chat.type.is_channel ? status?.["@type"] === "chatMemberStatusCreator" ||
@@ -804,6 +805,10 @@ export class Telegram {
       this.ownId = user.id;
       this.publishAccount(user);
       this.signedIn = true;
+      if (this.connectionState === "Connecting") {
+        this.connectionState = "Connected";
+        this.callbacks.connection("Connected");
+      }
       this.callbacks.auth("ready");
       this.emitChats();
       return;
@@ -831,14 +836,15 @@ export class Telegram {
         }
         return;
       case "updateConnectionState":
-        this.callbacks.connection(connectionNames[update.connection_state?.["@type"] ?? ""] ?? "Connecting");
+       this.connectionState = connectionNames[update.connection_state?.["@type"] ?? ""] ?? "Connecting";
+        this.callbacks.connection(this.connectionState); 
         return;
       case "updateFile":
         if (update.file) this.uploadObservers.get(update.file.id)?.(update.file);
         return;
       case "updateChatFolders":
         this.callbacks.folders((update.chat_folders ?? []).map((folder) => ({
-          id: String(folder.id), name: folder.name.text.text,
+          id: String(folder.id), name: stripEmoji(folder.name.text.text),
         })));
         return;
       case "updateSupergroup":
