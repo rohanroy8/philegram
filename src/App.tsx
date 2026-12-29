@@ -930,11 +930,6 @@ export function App() {
           </Show>
           <span>Philegram</span>
         </div>
-        <Show when={auth() === "ready"}>
-          <div class="account-bar">
-            <button class="text-action" type="button" onClick={() => setAccountPage("Profile")}>Profile</button>
-          </div>
-        </Show>
       </header>
 </Show>
       <Show when={auth() === "ready"} fallback={
