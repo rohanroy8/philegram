@@ -15,6 +15,22 @@ const indexTitle = "Philegram index";
 const pageSize = 12;
 const prefix = "philegram.index.";
 
+function readStorage(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function writeStorage(key: string, value: string): boolean {
+  try { localStorage.setItem(key, value); return true; } catch { return false; }
+}
+
+function removeStorage(key: string) {
+  try { localStorage.removeItem(key); } catch { /* Ignore storage errors. */ }
+}
+
+function storageKeys(): string[] {
+  try { return Object.keys(localStorage); } catch { return []; }
+}
+
 export function originalUrl(chat: string, message: string) {
   const url = new URL(window.location.href);
   url.hash = `message/${chat}/${message}`;
@@ -67,7 +83,7 @@ export class FolderIndex {
   stop() { this.stopped = true; }
 
   channel(folder: string) {
-    return localStorage.getItem(`${prefix}${this.account}.folder.${folder}`) ?? undefined;
+    return readStorage(`${prefix}${this.account}.folder.${folder}`) ?? undefined;
   }
 
   async setup(folder: Folder) {
@@ -77,7 +93,7 @@ export class FolderIndex {
       const description = `Philegram index for Telegram folder ${folder.id}`;
       const channel = this.channel(folder.id) ?? await this.client.indexChannelNamed(title, description) ??
         await this.client.indexChannel(title, description);
-      localStorage.setItem(key, channel);
+      writeStorage(key, channel);
       await destinationLock(`${prefix}channel.${channel}`, () => this.root(channel));
       return channel;
     });
@@ -89,8 +105,7 @@ export class FolderIndex {
       summary: message.attachment ? [message.attachment.name, message.text].filter(Boolean).join("\n") : message.text,
       original: originalUrl(chat.id, message.id), timestamp: message.timestamp };
     const key = `${this.queuePrefix}${destination}.${chat.id}.${message.id}`;
-    try { localStorage.setItem(key, JSON.stringify(job)); }
-    catch { this.unsaved.set(key, job); }
+    if (!writeStorage(key, JSON.stringify(job))) this.unsaved.set(key, job);
     void this.drain();
   }
 
@@ -98,14 +113,14 @@ export class FolderIndex {
 
   private jobs() {
     const jobs = new Map(this.unsaved);
-    for (const key of Object.keys(localStorage)) {
+    for (const key of storageKeys()) {
       if (!key.startsWith(this.queuePrefix)) continue;
-      const value = localStorage.getItem(key);
+      const value = readStorage(key);
       if (!value) continue;
       try {
         jobs.set(key, JSON.parse(value) as IndexJob);
       } catch {
-        localStorage.removeItem(key);
+        removeStorage(key);
       }
     }
     return [...jobs].sort(([, a], [, b]) => a.timestamp - b.timestamp || Number(a.messageId) - Number(b.messageId));
@@ -124,9 +139,9 @@ export class FolderIndex {
         if (blocked.has(job.destination)) continue;
         try {
           await destinationLock(`${prefix}channel.${job.destination}`, async () => {
-            if (this.stopped || (!localStorage.getItem(key) && !this.unsaved.has(key))) return;
+            if (this.stopped || (!readStorage(key) && !this.unsaved.has(key))) return;
             await this.append(job);
-            localStorage.removeItem(key);
+            removeStorage(key);
             this.unsaved.delete(key);
           });
         } catch (error) {
@@ -145,7 +160,7 @@ export class FolderIndex {
   private async root(channel: string): Promise<Message> {
     await this.client.ensurePrivateIndexChannel(channel);
     const key = `${prefix}${this.account}.root.${channel}`;
-    const saved = localStorage.getItem(key);
+    const saved = readStorage(key);
     let root = await this.client.pinnedMessage(channel);
     if (root && isIndexRoot(root)) return root;
     if (saved) {
@@ -160,7 +175,7 @@ export class FolderIndex {
       const recent = await this.client.history(channel);
       root = recent.find(isIndexRoot) ?? await this.client.sendIndexText(channel, indexTitle, []);
     }
-    localStorage.setItem(key, root.id);
+    writeStorage(key, root.id);
     await this.client.pinIndex(channel, root.id);
     return root;
   }
