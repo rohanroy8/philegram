@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
 import {
-  allChats, chatTime, messageDay, messageTime,
+  allChats, chatTime, messageDay, messageTime, stripEmoji,
   type Attachment, type Chat, type FileKind, type Folder, type Message,
 } from "./inbox";
 import {
@@ -31,7 +31,7 @@ const loginFields = {
 type LoginField = keyof typeof loginFields;
 
 function initials(name: string) {
-  return name.trim().split(/\s+/).slice(0, 2).map((word) => [...word][0] ?? "").join("").toUpperCase();
+  return stripEmoji(name).split(/\s+/).slice(0, 2).map((word) => [...word][0] ?? "").join("").toUpperCase();
 }
 
 function ChatAvatar(props: { chat: Chat; client: Telegram }) {
@@ -93,7 +93,30 @@ export function App() {
   const [account, setAccount] = createSignal<Account>({ id: "", name: "" });
   const [accountPage, setAccountPage] = createSignal<AccountPage>();
   const [preferences, setPreferences] = createSignal(readPreferences());
-  const [connection, setConnection] = createSignal("Connecting");
+  const [connection, setConnection] = createSignal("Connected");
+  const [offline, setOffline] = createSignal(typeof navigator !== "undefined" && !navigator.onLine);
+  const [connectionNotice, setConnectionNotice] = createSignal("");
+  let connectionTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function syncConnectionNotice(state: string, isOffline: boolean) {
+    if (connectionTimer !== undefined) {
+      window.clearTimeout(connectionTimer);
+      connectionTimer = undefined;
+    }
+    if (isOffline || state === "Offline") {
+      setConnectionNotice("Waiting for network");
+      return;
+    }
+    if (state === "Connected") {
+      setConnectionNotice("");
+      return;
+    }
+    const label = state === "Syncing" ? "Updating" : "Connecting";
+    connectionTimer = window.setTimeout(() => {
+      connectionTimer = undefined;
+      if (!offline() && connection() !== "Connected") setConnectionNotice(label);
+    }, 1500);
+  }
   const [authError, setAuthError] = createSignal("");
   const [loginBusy, setLoginBusy] = createSignal(false);
   const [phoneChange, setPhoneChange] = createSignal<"idle" | "editing" | "submitted">("idle");
@@ -207,12 +230,21 @@ export function App() {
     }
     visibility = new IntersectionObserver(recordVisible, { threshold: [0.5, 1] });
     function handleHash() { void followHash(); }
-    function handleOnline() { void indexing?.drain(); }
+    function handleOnline() {
+      setOffline(false);
+      syncConnectionNotice(connection(), false);
+      void indexing?.drain();
+    }
+    function handleOffline() {
+      setOffline(true);
+      syncConnectionNotice(connection(), true);
+    }
     const indexTimer = window.setInterval(() => {
       if (connection() === "Connected") handleOnline();
     }, 20000);
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
     document.addEventListener("keydown", focusSearch);
     document.addEventListener("pointerdown", dismissPicker);
     document.addEventListener("visibilitychange", refreshVisibility);
@@ -226,6 +258,8 @@ export function App() {
       clearInterval(indexTimer);
       window.removeEventListener("hashchange", handleHash);
       window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      if (connectionTimer !== undefined) window.clearTimeout(connectionTimer);
       visibility?.disconnect();
       document.removeEventListener("keydown", focusSearch);
       document.removeEventListener("pointerdown", dismissPicker);
@@ -368,6 +402,7 @@ export function App() {
         },
         connection: (state) => {
           setConnection(state);
+          syncConnectionNotice(state, offline());
           if (state === "Connected" && auth() === "ready") void indexing?.drain();
         },
         message: applyMessageChange,
@@ -898,7 +933,14 @@ export function App() {
         </div>
         <Show when={auth() === "ready"}>
           <div class="account-bar">
-            <span class="connection-status" data-state={connection()}><i aria-hidden="true" />{connection()}</span>
+            <Show when={connectionNotice()}>
+              {(label) => (
+                <span class="connection-status" role="status" aria-live="polite">
+                  <span class="connection-spinner" aria-hidden="true" />
+                  {label()}
+                </span>
+              )}
+            </Show>
             <button class="text-action" type="button" onClick={() => setAccountPage("Profile")}>Profile</button>
           </div>
         </Show>
@@ -960,6 +1002,14 @@ export function App() {
         </main><p class="signin-note">Your Telegram session stays stored locally in this browser.</p></div>
       }>
         <main class={{ workspace: true, "workspace--conversation": mobileOpen(), "workspace--details": Boolean(detailsChat()) }}>
+          <Show when={connectionNotice()}>
+            {(label) => (
+              <div class="workspace-connection" role="status" aria-live="polite">
+                <span class="connection-spinner" aria-hidden="true" />
+                <span>{label()}</span>
+              </div>
+            )}
+          </Show>
           <Show when={accountPage()}>
             {(page) => <AccountMenu client={telegram!} account={account()} page={page()} preferences={preferences()}
               connection={connection()} update={setPreferences} busy={loginBusy()}
