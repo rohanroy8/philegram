@@ -299,9 +299,9 @@ const connectionNames: Record<string, string> = {
 };
 
 export function loadTdWeb(): Promise<TdClientConstructor> {
-  const host = window as Window & { StilllineTDWeb?: TdClientConstructor | { default?: TdClientConstructor } };
+  const host = window as Window & { PhilegramTDWeb?: TdClientConstructor | { default?: TdClientConstructor } };
   const constructor = () => {
-    const exported = host.StilllineTDWeb;
+    const exported = host.PhilegramTDWeb;
     return typeof exported === "function" ? exported : exported?.default;
   };
   const existing = constructor();
@@ -313,12 +313,12 @@ export function loadTdWeb(): Promise<TdClientConstructor> {
     script.onload = () => {
       const client = constructor();
       if (client) resolve(client);
-      else reject(new Error("The TDWeb bundle is invalid. Stage it using the project setup command."));
+      else reject(new Error("The Telegram runtime (TDWeb) bundle is invalid. Please redeploy or check the build configuration."));
       script.remove();
     };
     script.onerror = () => {
       script.remove();
-      reject(new Error("TDWeb could not load. Build it with npm run tdweb:build using the Bash and Emscripten setup in the project README."));
+      reject(new Error("Unable to load the Telegram runtime (TDWeb). Please refresh the page or check the site deployment."));
     };
     document.head.append(script);
   });
