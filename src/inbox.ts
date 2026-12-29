@@ -81,3 +81,9 @@ export function chatTime(timestamp: number) {
   if (!timestamp) return "";
   return messageDay(timestamp) === "Today" ? messageTime(timestamp) : shortDate.format(timestamp);
 }
+const emojiPattern = /[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0E\uFE0F\u200D]+/gu;
+
+export function stripEmoji(text: string): string {
+  const cleaned = text.replace(emojiPattern, "").replace(/\s{2,}/g, " ").trim();
+  return cleaned || text.trim();
+}
