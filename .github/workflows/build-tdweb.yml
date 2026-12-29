@@ -1,0 +1,74 @@
+name: Build TDWeb
+
+on:
+  workflow_dispatch:
+    inputs:
+      tdlib_ref:
+        description: "TDLib git branch, tag, or commit SHA"
+        required: false
+        default: "master"
+
+jobs:
+  build-tdweb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Philegram
+        uses: actions/checkout@v4
+        with:
+          path: philegram
+
+      - name: Checkout TDLib
+        uses: actions/checkout@v4
+        with:
+          repository: tdlib/td
+          ref: ${{ inputs.tdlib_ref || 'master' }}
+          path: tdlib
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: philegram/package-lock.json
+
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake gperf make ninja-build python3 zlib1g-dev libssl-dev
+
+      - name: Detect required Emscripten version
+        id: emsdk
+        run: |
+          VERSION=$(grep -oP 'emcc \K[0-9]+\.[0-9]+\.[0-9]+(?= check failed)' tdlib/example/web/build-tdlib.sh | head -n 1)
+          if [ -z "$VERSION" ]; then
+            echo "Could not detect required Emscripten version from build-tdlib.sh" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Detected required Emscripten version: $VERSION"
+
+      - name: Install and activate Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "${{ steps.emsdk.outputs.version }}"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "${{ steps.emsdk.outputs.version }}"
+
+      - name: Build TDWeb runtime
+        working-directory: philegram
+        run: |
+          npm ci
+          # shellcheck disable=SC1091
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          npm run tdweb:build -- "$GITHUB_WORKSPACE/tdlib"
+
+      - name: Upload TDWeb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tdweb-dist
+          path: philegram/public/tdweb/
+          if-no-files-found: error
+          retention-days: 90
