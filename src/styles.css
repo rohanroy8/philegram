@@ -664,10 +664,46 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
   color: var(--muted);
   font-size: 12px;
 }
-.connection-status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.connection-status i { background: #b18247; width: 6px; height: 6px; border-radius: 50%; }
-.connection-status[data-state="Connected"] i { background: #588448; }
-.shell--workspace .connection-status[data-state="Connected"] i { background: #83cbab; }
+.connection-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.connection-spinner {
+  width: 12px;
+  height: 12px;
+  border: 1.75px solid rgba(170, 186, 255, 0.25);
+  border-top-color: var(--accent-text);
+  border-radius: 50%;
+  animation: connection-spin 0.75s linear infinite;
+  flex: 0 0 auto;
+}
+@keyframes connection-spin {
+  to { transform: rotate(360deg); }
+}
+.workspace-connection {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--rail);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
 .text-action {
   display: inline-block;
   width: fit-content;
@@ -778,7 +814,7 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 }
 
 @media (max-width: 340px) {
-  .shell--workspace .account-bar .connection-status { display: none; }
+  .workspace-connection { display: none; }
   .conversation-heading { padding-inline: 7px; gap: 5px; }
   .conversation-actions .pane-button { padding-inline: 6px; }
 }
