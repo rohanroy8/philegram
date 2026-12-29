@@ -245,6 +245,47 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 .account-device { padding: 13px; }
 .account-device + .account-device { border-top: 1px solid var(--line); }
 .account-device p { padding: 4px 0 0; }
+.account-section-title {
+  padding: 10px 12px 4px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+.account-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  min-height: 48px;
+  border-radius: 10px;
+}
+.account-select select {
+  background: var(--raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  max-width: 145px;
+}
+.account-device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.account-panel .account-chip {
+  flex: none;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 600;
+}
+.account-panel .account-chip:hover:enabled { background: var(--raised); }
 .preference { justify-content: space-between; }
 .preference input {
   appearance: none; flex: none; cursor: pointer; margin: 0; width: 35px; height: 19px;
