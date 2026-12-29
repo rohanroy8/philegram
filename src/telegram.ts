@@ -358,6 +358,10 @@ export class Telegram {
   private async send<T extends TdObject = TdObject>(query: TdQuery): Promise<T> {
     const response = await this.client.send(query);
     if (response["@type"] === "error") throw response as TdError;
+    if (this.signedIn && this.connectionState !== "Connected") {
+      this.connectionState = "Connected";
+      this.callbacks.connection("Connected");
+    }
     return response as T;
   }
 
