@@ -62,7 +62,7 @@ try {
       path: output,
       filename: "tdweb.js",
       publicPath: "auto",
-      library: { name: "StilllineTDWeb", type: "window" },
+      library: { name: "PhilegramTDWeb", type: "window" },
     },
   });
 
