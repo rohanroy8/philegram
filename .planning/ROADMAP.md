@@ -38,11 +38,18 @@ Plans:
 2. A successful post sent from an indexed Personal folder appears in that folder's index. Switching workspaces during the send leaves the destination tied to where the send began. Sends from Chat stay out of Personal indexes.
 3. From a new entry or an older index section, a user can follow a link to the original post.
 
-**Plans:** TBD
+**Plans:** 2 plans
+
+Plans:
+**Wave 1**
+- [ ] 02-01: Deliver Personal folder index setup, recovery, and send routing.
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 02-02: Preserve older section links and return from originals to the originating index section.
 
 ### Progress
 
 | Phase | Plans complete | Status | Completed |
 | --- | --- | --- | --- |
 | 1. Chat and Personal workspaces | 1/1 | Complete | 2026-12-30 |
-| 2. Personal folder indexes | 0/TBD | Not started | — |
+| 2. Personal folder indexes | 0/2 | Ready to execute | — |
