@@ -36,8 +36,8 @@
 | WORK-02 | Phase 1 | Complete |
 | WORK-03 | Phase 1 | Complete |
 | WORK-04 | Phase 1 | Complete |
-| INDX-01 | Phase 2 | Pending |
-| INDX-02 | Phase 2 | Pending |
-| INDX-03 | Phase 2 | Pending |
+| INDX-01 | Phase 2 | In Progress |
+| INDX-02 | Phase 2 | In Progress |
+| INDX-03 | Phase 2 | In Progress |
 
 **Coverage:** 7 v1 requirements, 7 mapped, 0 unmapped.

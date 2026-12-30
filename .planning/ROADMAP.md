@@ -42,14 +42,14 @@ Plans:
 
 Plans:
 **Wave 1**
-- [ ] 02-01: Deliver Personal folder index setup, recovery, and send routing.
+- [x] 02-01: Deliver Personal folder index setup, recovery, and send routing.
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 02-02: Preserve older section links and return from originals to the originating index section.
+- [x] 02-02: Preserve older section links and return from originals to the originating index section.
 
 ### Progress
 
 | Phase | Plans complete | Status | Completed |
 | --- | --- | --- | --- |
 | 1. Chat and Personal workspaces | 1/1 | Complete | 2026-12-30 |
-| 2. Personal folder indexes | 0/2 | Ready to execute | — |
+| 2. Personal folder indexes | 2/2 | Awaiting live verification | — |
