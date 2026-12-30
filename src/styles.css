@@ -342,6 +342,28 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 }
 
 .sidebar-heading { padding: 15px 15px 11px; }
+.folder-index-control { display: grid; gap: 8px; margin: 8px 0; min-width: 0; }
+.folder-index-control p { color: var(--muted); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.folder-index-control .error-text { color: #ffaaa3; }
+.folder-index-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: .875rem;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.folder-index-action .icon { flex: none; }
+.folder-index-action:hover:enabled { background: var(--raised); }
+.folder-index-action[aria-disabled="true"] { cursor: wait; }
 .folder-switcher { position: relative; }
 .folder-switcher h1 { font-size: 19px; font-weight: 700; letter-spacing: -.025em; }
 .folder-trigger {

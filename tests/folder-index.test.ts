@@ -56,38 +56,57 @@ function installGlobals(storage: MemoryStorage) {
 
 function createFakeTelegram() {
   let nextId = 100;
-  let pinned: Message | undefined;
-  const messages = new Map<string, Message>();
+  const pinned = new Map<string, Message>();
+  const messages = new Map<string, Map<string, Message>>();
+  const found = new Map<string, string>();
+  const unavailable = new Set<string>();
+  const created: string[] = [];
+  function historyFor(channel: string) {
+    if (!messages.has(channel)) messages.set(channel, new Map());
+    return messages.get(channel)!;
+  }
   const sent: Array<{ channel: string; text: string; links: MessageLink[] }> = [];
   const edited: Array<{ channel: string; id: string; text: string; links: MessageLink[] }> = [];
 
   const client = {
-    async indexChannelNamed() { return undefined; },
-    async indexChannel() { return "-100999"; },
-    async ensurePrivateIndexChannel() {},
-    async pinnedMessage() { return pinned; },
-    async message(_channel: string, id: string) {
-      const found = messages.get(id);
-      if (!found) throw { code: 404, message: "Not found" };
-      return found;
+    async indexChannelNamed(_title: string, matches: (description: string) => boolean) {
+      const results = [...found].filter(([, description]) => matches(description));
+      if (results.length > 1) throw new Error("More than one index matches this folder.");
+      return results[0]?.[0];
     },
-    async history() {
-      return [...messages.values()];
+    async indexChannel(_title: string, description: string) {
+      const channel = String(-100999 - created.length);
+      found.set(channel, description);
+      created.push(channel);
+      return channel;
+    },
+    async ensurePrivateIndexChannel(id: string, matches?: (description: string) => boolean) {
+      if (unavailable.has(id)) throw new Error("Channel unavailable");
+      if (matches && !matches(found.get(id) ?? "")) throw new Error("Wrong folder");
+    },
+    async pinnedMessage(channel: string) { return pinned.get(channel); },
+    async message(channel: string, id: string) {
+      const message = historyFor(channel).get(id);
+      if (!message) throw { code: 404, message: "Not found" };
+      return message;
+    },
+    async history(channel: string) {
+      return [...historyFor(channel).values()];
     },
     async sendIndexText(channel: string, text: string, links: MessageLink[]) {
       const msg: Message = { id: String(++nextId), text, links, timestamp: Date.now(), outgoing: true };
-      messages.set(msg.id, msg);
+      historyFor(channel).set(msg.id, msg);
       sent.push({ channel, text, links });
       return msg;
     },
     async editIndexText(channel: string, id: string, text: string, links: MessageLink[]) {
       const msg: Message = { id, text, links, timestamp: Date.now(), outgoing: true };
-      messages.set(id, msg);
-      if (pinned?.id === id) pinned = msg;
+      historyFor(channel).set(id, msg);
+      if (pinned.get(channel)?.id === id) pinned.set(channel, msg);
       edited.push({ channel, id, text, links });
     },
-    async pinIndex(_channel: string, id: string) {
-      pinned = messages.get(id);
+    async pinIndex(channel: string, id: string) {
+      pinned.set(channel, historyFor(channel).get(id)!);
     },
     async textLimit() { return 4096; },
     async messageLink(chatId: string, messageId: string) {
@@ -99,7 +118,10 @@ function createFakeTelegram() {
     client: client as unknown as Telegram,
     sent,
     edited,
-    getPinned: () => pinned,
+    found,
+    unavailable,
+    created,
+    getPinned: (channel = "-100999") => pinned.get(channel),
   };
 }
 
@@ -155,6 +177,63 @@ describe("FolderIndex", () => {
     assert.equal(channel, "-100999");
     assert.equal(index.channel("7"), "-100999");
     assert.equal(fake.getPinned()?.text, "Philegram index");
+  });
+
+  it("discovers a compatible pinned index without creating or repinning it", async () => {
+    const { client, sent, created, found, getPinned } = createFakeTelegram();
+    found.set("-10077", "Philegram index for Telegram folder 7");
+    const pinned = await client.sendIndexText("-10077", "Philegram index\n\nExisting post", []);
+    await client.pinIndex("-10077", pinned.id);
+    const index = new FolderIndex(client, "user1", () => {});
+    assert.equal(await index.lookup({ id: "7", name: "Renamed folder" }), "-10077");
+    assert.equal(index.channel("7"), "-10077");
+    assert.equal(getPinned("-10077")?.id, pinned.id);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(created, []);
+  });
+
+  it("does not create for nonmatching saved indexes or an ambiguous discovery", async () => {
+    const { client, found, created } = createFakeTelegram();
+    const index = new FolderIndex(client, "user1", () => {});
+    const folder = { id: "7", name: "Work" };
+    found.set("-10077", "Philegram index for Telegram folder 8");
+    storage.setItem("philegram.index.user1.folder.7", "-10077");
+    await assert.rejects(index.setup(folder, "retry"), /Wrong folder/);
+    storage.removeItem("philegram.index.user1.folder.7");
+    found.set("-10077", "Philegram index for Telegram folder 7");
+    found.set("-10078", "Philegram index for Telegram folder 7");
+    await assert.rejects(index.setup(folder), /More than one/);
+    assert.deepEqual(created, []);
+  });
+
+  it("resumes a partially initialized replacement after reload without rerouting queued work", async () => {
+    const { client, unavailable, created, getPinned } = createFakeTelegram();
+    const folder = { id: "7", name: "Work" };
+    const first = new FolderIndex(client, "user1", () => {});
+    const old = (await first.setup(folder))!;
+    unavailable.add(old);
+    const pendingKey = `philegram.index.user1.pending.${old}.${sampleChat.id}.42`;
+    first.enqueue(old, sampleChat, { id: "42", text: "Still queued", timestamp: 1000, outgoing: true }, folder.id);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const pinIndex = client.pinIndex;
+    client.pinIndex = async () => { throw new Error("Pin failed"); };
+    await assert.rejects(first.setup(folder, { replace: old }), /Pin failed/);
+    assert.equal(first.channel(folder.id), old);
+    assert.equal(created.length, 2);
+    const fresh = new FolderIndex(client, "user1", () => {});
+    client.pinIndex = pinIndex;
+    const replacement = (await fresh.setup(folder, "retry"))!;
+    assert.equal(replacement, created[1]);
+    assert.equal(created.length, 2);
+    assert.equal(fresh.channel(folder.id), replacement);
+    assert.ok(fresh.channels().has(old));
+    await fresh.drain();
+    assert.ok(storage.getItem(pendingKey));
+    assert.equal(getPinned(replacement)?.text, "Philegram index");
+    unavailable.delete(old);
+    await fresh.drain();
+    assert.equal(storage.getItem(pendingKey), null);
+    assert.match(getPinned(old)?.text ?? "", /Still queued/);
   });
 
   it("skips destination channel messages, protected messages, and stopped indexers", async () => {

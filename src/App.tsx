@@ -7,7 +7,7 @@ import {
   Telegram, errorText, loadTdWeb, type Account, type AuthStep, type MessageChange, type SponsoredMessage, type SponsoredMessages,
 } from "./telegram";
 
-import { FolderIndex, originalTarget } from "./folder-index";
+import { emptyIndex, FolderIndex, isIndexPost, originalTarget } from "./folder-index";
 import { AccountMenu, readPreferences, type AccountPage } from "./AccountMenu";
 import { Avatar, InlineImage, PhotoMessage } from "./InlineImage";
 import { ChatDetails } from "./ChatDetails";
@@ -49,20 +49,16 @@ function ChatRow(props: {
   chat: Chat;
   client: Telegram;
   active: boolean;
-  index: boolean;
   open: () => void;
 }) {
   return (
-    <li class={{ "chat-row": true, "chat-row--active": props.active, "chat-row--index": props.index }}>
+    <li class={{ "chat-row": true, "chat-row--active": props.active }}>
       <button id={`chat-row-${props.chat.id}`} class="chat-row-main" type="button" onClick={props.open}
         aria-current={props.active ? "true" : undefined}>
-        <Show when={props.index && !props.chat.avatarId && !props.chat.avatar}
-          fallback={<ChatAvatar chat={props.chat} client={props.client} />}>
-          <span class="avatar avatar--index" aria-hidden="true"><span class="icon icon--index" /></span>
-        </Show>
+        <ChatAvatar chat={props.chat} client={props.client} />
         <span class="chat-row-info">
           <span class="chat-title">{props.chat.title}</span>
-          <span class="chat-preview">{props.index ? "Folder index" : props.chat.preview || props.chat.kind}</span>
+          <span class="chat-preview">{props.chat.preview || props.chat.kind}</span>
         </span>
         <span class="chat-row-meta">
           <time datetime={props.chat.timestamp ? new Date(props.chat.timestamp).toISOString() : undefined}>
@@ -87,6 +83,8 @@ const noAds: SponsoredMessages = { messages: [], space: 0 };
 type DraftFile = { file: File; kind: FileKind };
 type Upload = { item: DraftFile; caption: string; percent?: number; error?: string };
 type ConversationStart = "pinned" | { message: string };
+type IndexView = { kind: "checking" | "missing" } | { kind: "ready"; channel: string } |
+  { kind: "unavailable"; channel?: string; error: string; setup?: boolean };
 
 export function App() {
   const [auth, setAuth] = createSignal<AuthStep>("starting");
@@ -134,12 +132,12 @@ export function App() {
   const [workspaceStatus, setWorkspaceStatus] = createSignal("");
   const [folderId, setFolderId] = createSignal(allChats);
   const [folderPicker, setFolderPicker] = createSignal(false);
-  const [indexChannel, setIndexChannel] = createSignal<string>();
-  const [indexDetails, setIndexDetails] = createSignal<Chat>();
+  const [indexView, setIndexView] = createSignal<IndexView>({ kind: "checking" });
+  const [indexChats, setIndexChats] = createSignal<ReadonlySet<string>>(new Set());
+  const [indexConversation, setIndexConversation] = createSignal<string>();
   const [indexBusy, setIndexBusy] = createSignal<string>();
   const [indexPending, setIndexPending] = createSignal(0);
   const [indexError, setIndexError] = createSignal("");
-  const [indexSetupError, setIndexSetupError] = createSignal<{ id: string; text: string; retry?: boolean }>();
   const [outsideChat, setOutsideChat] = createSignal<Chat>();
   const [wideWorkspace, setWideWorkspace] = createSignal(false);
   const [detailsOpen, setDetailsOpen] = createSignal(true);
@@ -175,6 +173,7 @@ export function App() {
   let lastTyping = 0;
   let chatLoad = 0;
   let linkNavigation = 0;
+  let indexRequest = 0;
   let signInAttempt = 0;
   const removed = new Set<string>();
   const edited = new Map<string, Message>();
@@ -286,37 +285,19 @@ export function App() {
   });
 
   const folder = createMemo(() => folders().find((item) => item.id === folderId()));
-  const indexChat = createMemo<Chat | undefined>(() => {
-    const id = indexChannel();
-    if (!id) return;
-    const details = indexDetails();
-    return chats().find((chat) => chat.id === id) ?? (details?.id === id ? details : {
-      id, title: `${folder()?.name ?? "Folder"} · Index`, kind: "Channel",
-      preview: "", timestamp: 0, unread: 0, writable: false,
-    });
-  });
-  const indexChats = createMemo(() => new Set([
-    indexChannel(), ...folders().map(({ id }) => indexing?.channel(id)),
-  ].filter((id): id is string => id !== undefined)));
   const belongsToWorkspace = (id: string) => {
     const membership = personalChats();
-    return Boolean(membership && (indexChats().has(id) ? workspace() === "Chat" : workspaceFor(membership, id) === workspace()));
+    return Boolean(membership && !indexChats().has(id) && workspaceFor(membership, id) === workspace());
   };
-  const workspaceChats = createMemo(() => {
-    const index = indexChat();
-    const rows = chats().filter((chat) => chat.id !== index?.id && belongsToWorkspace(chat.id));
-    return index && belongsToWorkspace(index.id) ? [index, ...rows] : rows;
-  });
   const matchingChats = createMemo(() => {
     const query = search().trim().toLocaleLowerCase();
-    return workspaceChats().filter((chat) => !query || chat.title.toLocaleLowerCase().includes(query));
+    return chats().filter((chat) => belongsToWorkspace(chat.id) && (!query || chat.title.toLocaleLowerCase().includes(query)));
   });
   const workspaceHasMoreChats = () => moreChats() && (workspace() === "Chat" || Boolean(personalChats()?.size));
   const active = createMemo(() => {
     const id = activeId();
     if (!id) return;
-    const index = indexChat();
-    return index?.id === id ? index : chats().find((chat) => chat.id === id) ?? outsideChat();
+    return chats().find((chat) => chat.id === id) ?? outsideChat();
   });
   const detailsChat = () => (wideWorkspace() ? detailsOpen() : compactDetails()) ? activeId() : undefined;
   const detailsOverlay = () => !wideWorkspace() && Boolean(detailsChat());
@@ -324,10 +305,6 @@ export function App() {
     const membership = personalChats();
     if (!membership || indexChats().has(id)) return;
     return workspaceFor(membership, id) === "Chat" ? "Personal" : "Chat";
-  };
-  const currentSetupError = () => {
-    const error = indexSetupError();
-    return error?.id === folderId() ? error : undefined;
   };
   const draft = () => drafts()[activeId() ?? ""] ?? "";
   const attachment = () => attachments()[activeId() ?? ""];
@@ -377,6 +354,7 @@ export function App() {
     setSearch("");
     setWorkspaceStatus("");
     setWorkspace(next);
+    void refreshIndex(next);
   }
 
   async function moveChat(id: string) {
@@ -428,10 +406,9 @@ export function App() {
     setFolders([]);
     setFolderId(allChats);
     setFolderPicker(false);
-    setIndexChannel(undefined);
-    setIndexDetails(undefined);
+    setIndexView({ kind: "checking" });
+    setIndexChats(new Set<string>());
     setIndexError("");
-    setIndexSetupError(undefined);
     setIndexPending(0);
     setIndexBusy(undefined);
     setDetailsOpen(true);
@@ -492,10 +469,14 @@ export function App() {
           indexing?.stop();
           const client = telegram;
           if (client) indexing = new FolderIndex(client, id, (pending, error) => {
-            if (telegram !== client || auth() !== "ready") return;
+            if (telegram !== client || accountId !== id || auth() !== "ready") return;
             setIndexPending(pending);
             setIndexError(error);
           });
+          setIndexBusy(undefined);
+          setIndexPending(0);
+          setIndexError("");
+          void refreshIndex();
         },
         chats: setChats,
         folders: (list) => {
@@ -569,12 +550,9 @@ export function App() {
     const changed = folderId() !== id;
     setFolderId(id);
     setFolderPicker(false);
-    let channel: string | undefined;
     try {
-      channel = indexing?.channel(id);
       if (remember) localStorage.setItem(`philegram.folder.${accountId}`, id);
-    } catch (error) { setIndexSetupError({ id, text: errorText(error) }); }
-    showIndexChannel(channel);
+    } catch { /* The selected folder remains usable for this session. */ }
     if (changed) {
       closeConversation();
       setChats([]);
@@ -583,15 +561,26 @@ export function App() {
     }
     telegram?.selectFolder(id);
     void loadMoreChats(id);
+    void refreshIndex(workspace(), id);
   }
 
-  function showIndexChannel(channel: string | undefined) {
-    setIndexChannel(channel);
-    const client = telegram;
-    if (!channel || !client) return;
-    void client.chat(channel).then((chat) => {
-      if (client === telegram && channel === indexChannel()) setIndexDetails(chat);
-    }).catch(() => {});
+  async function refreshIndex(view = workspace(), id = folderId()) {
+    const request = ++indexRequest;
+    const current = folders().find((item) => item.id === id);
+    const service = indexing;
+    setIndexChats(service?.channels() ?? new Set<string>());
+    setIndexView({ kind: "checking" });
+    if (!current || !service || view !== "Personal" || auth() !== "ready") return;
+    const currentRequest = () => request === indexRequest && service === indexing && auth() === "ready" &&
+      workspace() === view && folderId() === id;
+    try {
+      const channel = await service.lookup(current);
+      if (currentRequest()) setIndexView(channel ? { kind: "ready", channel } : { kind: "missing" });
+    } catch (error) {
+      if (currentRequest()) setIndexView({ kind: "unavailable", channel: service.channel(current.id), error: errorText(error) });
+    } finally {
+      if (service === indexing) setIndexChats(service.channels());
+    }
   }
 
   async function loadMoreChats(nextFolder?: string) {
@@ -612,23 +601,44 @@ export function App() {
     }
   }
 
-  async function createIndex() {
+  async function prepareIndex(action: "create" | "retry" | { replace: string }) {
     const current = folder();
     const service = indexing;
-    if (!current || !service || indexBusy()) return;
+    if (!current || !service || indexBusy() || workspace() !== "Personal" || auth() !== "ready") return;
+    indexRequest += 1;
     setIndexBusy(current.id);
-    setIndexSetupError(undefined);
+    const visible = () => service === indexing && current.id === folderId() && workspace() === "Personal" && auth() === "ready";
     try {
-      const channel = await service.setup(current);
-      if (service === indexing && current.id === folderId()) showIndexChannel(channel);
+      await service.setup(current, action);
+      if (visible()) await refreshIndex();
+      if (service === indexing) void service.drain();
     } catch (error) {
-      if (service !== indexing) return;
-      let channel: string | undefined;
-      try { channel = service.channel(current.id); } catch { /* Setup already reported the failure. */ }
-      if (current.id === folderId()) showIndexChannel(channel);
-      setIndexSetupError({ id: current.id, text: errorText(error), retry: Boolean(channel) });
+      if (visible()) setIndexView({ kind: "unavailable", channel: service.channel(current.id), error: errorText(error), setup: true });
     } finally {
-      if (service === indexing) setIndexBusy(undefined);
+      if (service === indexing) {
+        setIndexChats(service.channels());
+        setIndexBusy(undefined);
+      }
+    }
+  }
+
+  async function openFolderIndex(channel: string) {
+    const current = folder();
+    const service = indexing;
+    const client = telegram;
+    if (!current || !service || !client || workspace() !== "Personal") return;
+    const navigation = ++linkNavigation;
+    const isCurrent = () => navigation === linkNavigation && service === indexing && client === telegram &&
+      current.id === folderId() && workspace() === "Personal" && auth() === "ready";
+    try {
+      if (await service.lookup(current) !== channel) {
+        if (isCurrent()) await refreshIndex();
+        return;
+      }
+      const chat = await client.chat(channel);
+      if (isCurrent()) await openChat(chat, "pinned");
+    } catch (error) {
+      if (isCurrent()) setIndexView({ kind: "unavailable", channel, error: errorText(error) });
     }
   }
 
@@ -709,6 +719,7 @@ export function App() {
     const previous = currentId;
     const request = ++revision;
     currentId = chat.id;
+    setIndexConversation(indexChats().has(chat.id) ? chat.id : undefined);
     setJumped(start === "pinned" ? undefined : start?.message);
     lastTyping = 0;
     removed.clear();
@@ -744,6 +755,9 @@ export function App() {
     try {
       const target = start === "pinned" ? await client.pinnedMessage(chat.id) : start?.message;
       if (revision !== request) return;
+      if (start === "pinned" && (!target || typeof target === "string" || !isIndexPost(target))) {
+        throw new Error("Couldn’t load this folder’s index.");
+      }
       const targetId = typeof target === "string" ? target : target?.id;
       if (targetId && start === "pinned") {
         setJumped(targetId);
@@ -789,6 +803,7 @@ export function App() {
     currentId = undefined;
     linkNavigation += 1;
     setActiveId(undefined);
+    setIndexConversation(undefined);
     setOutsideChat(undefined);
     setFindMode(undefined);
     setJumped(undefined);
@@ -833,7 +848,8 @@ export function App() {
     const id = currentId;
     closeConversation();
     requestAnimationFrame(() => {
-      (document.getElementById(`chat-row-${id}`) ?? folderTrigger)?.focus({ preventScroll: true });
+      (document.getElementById(`chat-row-${id}`) ?? (id && indexChats().has(id) ? document.getElementById("folder-index-open") : null)
+        ?? folderTrigger)?.focus({ preventScroll: true });
     });
   }
 
@@ -943,9 +959,12 @@ export function App() {
     const text = draft().trim();
     const item = attachment();
     const client = telegram;
-    const destination = indexChannel();
+    const index = indexView();
+    const originFolder = folderId();
+    const destination = workspace() === "Personal" && originFolder !== allChats && index.kind === "ready" &&
+      chat && belongsToWorkspace(chat.id) && chats().some((row) => row.id === chat.id) ? index.channel : undefined;
     const service = indexing;
-    if (!client || !chat?.writable || (!text && !item) || sending() || (item && upload())) return;
+    if (!client || !chat?.writable || indexChats().has(chat.id) || (!text && !item) || sending() || (item && upload())) return;
     const id = chat.id;
     setPendingSends((current) => ({ ...current, [id]: true }));
     setConversationError("");
@@ -994,7 +1013,7 @@ export function App() {
       if (telegram !== client) return;
       if (item) clearUpload(id);
       if (!released) clearSentDraft();
-      if (destination && service === indexing) service?.enqueue(destination, chat, message);
+      if (destination && service === indexing && auth() === "ready") service?.enqueue(destination, chat, message, originFolder);
       if (currentId === id && !removed.has(message.id)) {
         if (!jumped()) setMessages((rows) => mergeMessages(rows.filter((row) => row.id !== pendingId), [message]));
         else if (!findMode()) void openChat(chat, undefined, true);
@@ -1181,18 +1200,44 @@ export function App() {
                           folderTrigger?.focus();
                         }}>{item().name}</button></li>}
                     </For>
-                    <Show when={workspace() === "Chat" && folder() && !indexChannel()}>
-                      <li class="folder-option-action">
-                        <button type="button" disabled={Boolean(indexBusy())} onClick={() => {
-                          setFolderPicker(false);
-                          folderTrigger?.focus();
-                          void createIndex();
-                        }}><span class="icon icon--plus" aria-hidden="true" />Create index channel</button>
-                      </li>
-                    </Show>
                   </ul>
                 </Show>
               </div>
+              <Show when={workspace() === "Personal"}>
+                <div class="folder-index-control">
+                  <Show when={folder()} fallback={<p>Choose a folder to open or create its index.</p>}>
+                    <button id="folder-index-open" class="folder-index-action" type="button"
+                      aria-disabled={indexBusy() || indexView().kind === "checking" ? "true" : "false"}
+                      onClick={() => {
+                        const view = indexView();
+                        if (indexBusy()) return;
+                        if (view.kind === "ready") void openFolderIndex(view.channel);
+                        if (view.kind === "missing") void prepareIndex("create");
+                        if (view.kind === "unavailable") void prepareIndex("retry");
+                      }}>
+                      <span class="icon icon--index" aria-hidden="true" />
+                      <span>{indexBusy() === folderId() ? "Preparing index channel…" :
+                        indexView().kind === "ready" ? "Open folder index" :
+                        indexView().kind === "missing" ? "Create index channel" :
+                        indexView().kind === "unavailable" ? "Retry index setup" : "Checking for a folder index…"}</span>
+                    </button>
+                    <Show when={indexBusy() === folderId()}><span class="sr-only" role="status">Preparing index channel…</span></Show>
+                    <Show when={(() => { const view = indexView(); return view.kind === "unavailable" ? view : undefined; })()}>
+                      {(problem) => <>
+                        <p class="error-text" role="alert">{problem().setup ? "Couldn’t prepare this folder’s index." :
+                          "This folder’s index is unavailable."} {problem().error}</p>
+                        <Show when={problem().channel} keyed>
+                          {(channel) => <button class="folder-index-action" type="button" disabled={Boolean(indexBusy())} onClick={() => {
+                            if (window.confirm("Create a new private index for this folder? Pending updates will stay with the previous index.")) {
+                              void prepareIndex({ replace: channel });
+                            }
+                          }}>Create replacement index</button>}
+                        </Show>
+                      </>}
+                    </Show>
+                  </Show>
+                </div>
+              </Show>
               <label class="search">
                 <span class="icon icon--search" aria-hidden="true" />
                 <input ref={(element) => { searchField = element; }} type="search" value={search()}
@@ -1205,8 +1250,7 @@ export function App() {
               <ul class="chat-list">
                 <For each={matchingChats()} keyed={(chat) => chat.id}>
                   {(chat) => <ChatRow client={telegram!} chat={chat()} active={activeId() === chat().id}
-                    index={indexChannel() === chat().id}
-                    open={() => { void openChat(chat(), indexChannel() === chat().id ? "pinned" : undefined); }} />}
+                    open={() => { void openChat(chat()); }} />}
                 </For>
               </ul>
               <Show when={workspaceLoadError()}>
@@ -1247,26 +1291,14 @@ export function App() {
               </Show>
               <Show when={listError()}><p class="list-empty error-text" role="alert">{listError()}</p></Show>
             </div>
-            <Show when={workspace() === "Chat" && (indexBusy() === folderId() || indexPending() || indexError() || currentSetupError())}>
+            <Show when={workspace() === "Personal" && (indexPending() || indexError())}>
               <div class="sidebar-foot" aria-label="Index status">
-                <Show when={indexBusy() === folderId()}>
-                  <p role="status">Preparing index channel…</p>
-                </Show>
                 <Show when={indexPending()}>
                   <p role="status">{indexPending()} pending index {indexPending() === 1 ? "update" : "updates"}</p>
                 </Show>
                 <Show when={indexError()}>
-                  <p class="error-text" role="alert">{indexError()}</p>
-                  <button class="text-action" type="button" onClick={() => { void indexing?.drain(); }}>Retry index</button>
-                </Show>
-                <Show when={currentSetupError()}>
-                  {(problem) => <>
-                    <p class="error-text" role="alert">{problem().text}</p>
-                    <Show when={problem().retry}>
-                      <button class="text-action" type="button" disabled={Boolean(indexBusy())}
-                        onClick={() => { void createIndex(); }}>Retry index setup</button>
-                    </Show>
-                  </>}
+                  <p class="error-text" role="alert">Your post was sent. The index still needs to update. {indexError()}</p>
+                  <button class="text-action" type="button" onClick={() => { void indexing?.drain(); }}>Retry index update</button>
                 </Show>
               </div>
             </Show>
@@ -1294,7 +1326,7 @@ export function App() {
                   <ChatAvatar client={telegram!} chat={chat()} />
                   <div class="conversation-name">
                     <h2 tabindex={-1} ref={(element) => { conversationTitle = element; }}>{chat().title}</h2>
-                    <p>{chat().id === indexChannel() ? "Folder index" : chat().kind}</p>
+                    <p>{indexConversation() === chat().id ? "Folder index" : chat().kind}</p>
                   </div>
                   <div class="conversation-actions" role="group" aria-label="Chat tools">
                     <button id="tool-search" class="pane-button" type="button" aria-pressed={findMode() === "Search" ? "true" : "false"}
@@ -1330,6 +1362,9 @@ export function App() {
                         </Show>
                         <Show when={messages().length === 0 && !historyError()}>
                           <p class="list-empty" role="status">{historyBusy() ? "Loading messages…" : "No messages yet."}</p>
+                        </Show>
+                        <Show when={indexConversation() === chat().id && !historyBusy() && messages().some(emptyIndex)}>
+                          <p class="list-empty" role="status">No indexed posts yet. Posts you send from this Personal folder will appear here.</p>
                         </Show>
                         <For each={messages()} keyed={(message) => message.id}>
                           {(message, index) => {
@@ -1418,7 +1453,8 @@ export function App() {
                       </div>
                     </div>
 
-                    <Show when={chat().writable} fallback={<p class="channel-note">Posting is unavailable in this chat.</p>}>
+                    <Show when={chat().writable && !indexChats().has(chat().id)}
+                      fallback={<Show when={!indexChats().has(chat().id)}><p class="channel-note">Posting is unavailable in this chat.</p></Show>}>
                       <form class="composer" onSubmit={(event) => { void sendMessage(event); }}>
                         <Show when={upload()}>
                           {(transfer) => <div class="upload-status" role="status">

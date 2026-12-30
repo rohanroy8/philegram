@@ -780,28 +780,43 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
     return String(chat.id);
   }
 
-  async indexChannelNamed(title: string, description: string) {
+  async indexChannelNamed(title: string, matchesDescription: (description: string) => boolean) {
     const results = await Promise.all([title, "Index"].map((query) => this.send<TdObject & { chat_ids: number[] }>({
       "@type": "searchChatsOnServer", query, type_filter: { "@type": "searchChatTypeFilterChannel" }, limit: 100,
     })));
+    let match: string | undefined;
     for (const id of new Set(results.flatMap(({ chat_ids }) => chat_ids))) {
       const chat = await this.send<TdChat>({ "@type": "getChat", chat_id: id });
       if (!chat.type.is_channel || !chat.type.supergroup_id) continue;
       const group = await this.send<TdSupergroup>({
         "@type": "getSupergroup", supergroup_id: chat.type.supergroup_id,
       });
-      if (group.status["@type"] !== "chatMemberStatusCreator" || group.usernames?.active_usernames?.length) continue;
+      if (group.status["@type"] !== "chatMemberStatusCreator") continue;
       const info = await this.send<TdObject & { description: string }>({
         "@type": "getSupergroupFullInfo", supergroup_id: chat.type.supergroup_id,
       });
-      if (info.description === description) return String(id);
+      if (!matchesDescription(info.description)) continue;
+      this.checkPrivateIndexChannel(group);
+      if (match) throw new Error("More than one index matches this folder.");
+      match = String(id);
     }
+    return match;
   }
 
-  async ensurePrivateIndexChannel(id: string) {
+  async ensurePrivateIndexChannel(id: string, matchesDescription?: (description: string) => boolean) {
     const chat = await this.send<TdChat>({ "@type": "getChat", chat_id: Number(id) });
     if (!chat.type.is_channel || !chat.type.supergroup_id) throw new Error("The index destination is unavailable.");
     const group = await this.send<TdSupergroup>({ "@type": "getSupergroup", supergroup_id: chat.type.supergroup_id });
+    if (matchesDescription) {
+      const { description } = await this.send<TdObject & { description: string }>({
+        "@type": "getSupergroupFullInfo", supergroup_id: chat.type.supergroup_id,
+      });
+      if (!matchesDescription(description)) throw new Error("This index belongs to a different folder.");
+    }
+    this.checkPrivateIndexChannel(group);
+  }
+
+  private checkPrivateIndexChannel(group: TdSupergroup) {
     if (group.usernames?.active_usernames?.length) throw new Error("Make the index channel private to resume indexing.");
     if (group.status["@type"] !== "chatMemberStatusCreator" && !group.status.rights?.can_post_messages) {
       throw new Error("Posting access to the index channel is unavailable.");
