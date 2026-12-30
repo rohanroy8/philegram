@@ -1,8 +1,9 @@
 ---
 phase: "01"
 slug: chat-and-personal-workspaces
-status: draft
-nyquist_compliant: false
+status: validated
+nyquist_compliant: true
+wave_0_complete: true
 created: "2026-12-29"
 ---
 
@@ -15,4 +16,22 @@ created: "2026-12-29"
 | WORK-03 | Move the same item back. Success preserves the current workspace and restores focus. On storage failure, the item and open details stay in place and a retry is possible. | Workspace tests and browser. |
 | WORK-04 | Reload the saved assignments and exercise two distinct account IDs. An unavailable or invalid workspace store produces a recoverable state without publishing another account's assignments. | `npm test` and browser account check. |
 
-Run `npm test` and `npm run build` before marking automated evidence complete. Inspect narrow header wrapping, long names, pending pagination, and existing folder index entry points. Real Telegram verification requires a signed-in session.
+## Verification Results
+
+| Task | Automated evidence | Result |
+| --- | --- | --- |
+| 01-01-01 | `npm run build` and Chromium fixtures covering moves between workspaces, history, folder filtering, a bot, a group, and a channel | Passed |
+| 01-01-02 | Chromium at 280px, 720px, and 1260px covering the switch, details, focus, empty state, and storage error recovery | Passed |
+| 01-01-03 | `npm test` passed 17 tests, including the existing index suite and four workspace tests. Chromium verified refresh and fixture-account isolation. | Passed |
+
+## Manual-Only Verification
+
+The [live Telegram acceptance checks](01-UAT.md) passed. They covered history and refresh after a move, the reverse move, and the workspace switch and details actions on a phone.
+
+## Validation Audit 2026-12-30
+
+| Metric | Count |
+|---|---|
+| Gaps found | 0 |
+| Resolved | 0 |
+| Escalated | 0 |

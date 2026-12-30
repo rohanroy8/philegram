@@ -7,10 +7,10 @@
 
 ### Workspaces
 
-- [ ] **WORK-01**: Users can switch between Chat and Personal with a labeled control in the top-right header on desktop and mobile. The control identifies the active workspace.
-- [ ] **WORK-02**: Users can move a Telegram chat, bot, group, or channel to Personal from its details menu. It appears in Personal and leaves the Chat list.
-- [ ] **WORK-03**: Users can move an item back to Chat from its details menu. It leaves the Personal list and appears in Chat.
-- [ ] **WORK-04**: A user's workspace assignments survive a browser refresh and stay separate from other Telegram accounts using the same browser.
+- [x] **WORK-01**: Users can switch between Chat and Personal with a labeled control in the top-right header on desktop and mobile. The control identifies the active workspace.
+- [x] **WORK-02**: Users can move a Telegram chat, bot, group, or channel to Personal from its details menu. It appears in Personal and leaves the Chat list.
+- [x] **WORK-03**: Users can move an item back to Chat from its details menu. It leaves the Personal list and appears in Chat.
+- [x] **WORK-04**: A user's workspace assignments survive a browser refresh and stay separate from other Telegram accounts using the same browser.
 
 ### Personal indexes
 
@@ -32,10 +32,10 @@
 
 | Requirement | Phase | Status |
 | --- | --- | --- |
-| WORK-01 | Phase 1 | In Progress |
-| WORK-02 | Phase 1 | In Progress |
-| WORK-03 | Phase 1 | In Progress |
-| WORK-04 | Phase 1 | In Progress |
+| WORK-01 | Phase 1 | Complete |
+| WORK-02 | Phase 1 | Complete |
+| WORK-03 | Phase 1 | Complete |
+| WORK-04 | Phase 1 | Complete |
 | INDX-01 | Phase 2 | Pending |
 | INDX-02 | Phase 2 | Pending |
 | INDX-03 | Phase 2 | Pending |

@@ -15,11 +15,11 @@ Save files and information in Telegram and find the original posts again through
 - ✓ Sign in to Telegram, browse a Telegram folder, and open conversations from the existing inbox.
 - ✓ Send supported messages and attachments, search conversation history, browse files, and open an original post.
 - ✓ Create a private index channel for a Telegram folder. Successful posts sent through Philegram can be added to the pinned index, which links to older sections as it grows.
+- ✓ Switch between Chat and Personal from the top-right header on desktop and mobile. Phase 1 verified this on a phone with a live Telegram account.
+- ✓ Move conversations between workspaces from Chat details. Phase 1 verified the live move, existing history, refresh persistence, and return to Chat. Assignments are stored per account in the browser.
 
 ### Active
 
-- [ ] Switch between Chat and Personal using a labeled control in the top-right header on desktop and mobile. The active workspace is clear.
-- [ ] Move a chat, bot, group, or channel between workspaces using explicit actions in its details menu. Chat shows the ordinary Telegram inbox with Personal items excluded.
 - [ ] Keep one private Telegram index channel per Personal folder so users can look up saved posts and open the originals.
 
 ### Out of Scope
@@ -29,9 +29,9 @@ Save files and information in Telegram and find the original posts again through
 
 ## Context
 
-- The existing Solid, Vite, and TDWeb app operates as one folder-scoped inbox. See [Architecture](codebase/ARCHITECTURE.md) and [Integration details](codebase/INTEGRATIONS.md).
+- The Solid, Vite, and TDWeb app shares one account session and folder list between the two workspaces. See [Phase 1 implementation](phases/01-chat-and-personal-workspaces/01-01-SUMMARY.md) and [Integration details](codebase/INTEGRATIONS.md).
 - Existing indexing is tied to the folder active at send time. It stores account-scoped mappings and a pending queue in the browser and writes the index to a private channel in Telegram.
-- The first milestone needs to define how the existing folder and index data carries over to Personal and how the workspace appears when no chats have been moved yet.
+- Phase 2 will define how existing folder indexes carry over to Personal and which successful posts are indexed there.
 
 ## Constraints
 
@@ -54,4 +54,4 @@ After each phase, update the requirement statuses, record decisions, and check t
 
 ---
 
-*Last updated 2026-12-29 after project definition.*
+*Last updated 2026-12-30 after Phase 1 acceptance.*

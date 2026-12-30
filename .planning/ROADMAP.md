@@ -8,7 +8,7 @@ The v1.0 milestone gives personal collections a dedicated workspace in the exist
 
 ### Phases
 
-- [ ] **Phase 1: Chat and Personal workspaces** — Switch workspaces and move items between them.
+- [x] **Phase 1: Chat and Personal workspaces** — Switch workspaces and move items between them. (completed 2026-12-30)
 - [ ] **Phase 2: Personal folder indexes** — Index posts in their Personal folders and return to the originals.
 
 ### Phase Details
@@ -23,7 +23,7 @@ The v1.0 milestone gives personal collections a dedicated workspace in the exist
 2. Moving an item in either direction updates both lists. From its destination list, the user can open the same Telegram conversation and its history.
 3. Workspace assignments survive a refresh and another Telegram account in the same browser sees its own assignments.
 
-**Plans:** 1 plan
+**Plans:** 1/1 plans complete
 
 Plans:
 - [x] 01-01: Deliver the workspace switch, persistent moves, and responsive chat details.
@@ -44,5 +44,5 @@ Plans:
 
 | Phase | Plans complete | Status | Completed |
 | --- | --- | --- | --- |
-| 1. Chat and Personal workspaces | 1/1 | Awaiting live verification | — |
+| 1. Chat and Personal workspaces | 1/1 | Complete | 2026-12-30 |
 | 2. Personal folder indexes | 0/TBD | Not started | — |
