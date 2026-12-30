@@ -1,7 +1,7 @@
 ---
 phase: 02-personal-folder-indexes
 verified: "2026-12-30T05:18:05Z"
-status: human_needed
+status: passed
 score: All implementation checks passed with automated evidence
 covered_files:
   - .planning/phases/02-personal-folder-indexes/02-01-PLAN.md
@@ -29,8 +29,10 @@ human_verification:
 
 | Requirement | Automated evidence | Live acceptance |
 | --- | --- | --- |
-| INDX-01 | Chromium reused an existing index, created a second, declined and then confirmed a replacement. Tests covered ambiguous discovery, interrupted creation, and retained old destinations. | Pending |
-| INDX-02 | Chromium deferred a send through a folder switch and confirmed the entry reached its original folder. Chat and All Chats sends did not write an index entry. | Pending |
-| INDX-03 | Chromium opened pinned and legacy older sections, recovered after a missing original, and restored the exact section and focused link after returning from Chat. Direct links retained ordinary Back. | Pending |
+| INDX-01 | Chromium reused an existing index, created a second, declined and then confirmed a replacement. Tests covered ambiguous discovery, interrupted creation, and retained old destinations. | User accepted closeout |
+| INDX-02 | Chromium deferred a send through a folder switch and confirmed the entry reached its original folder. Chat and All Chats sends did not write an index entry. | User accepted closeout |
+| INDX-03 | Chromium opened pinned and legacy older sections, recovered after a missing original, and restored the exact section and focused link after returning from Chat. Direct links retained ordinary Back. | User accepted closeout |
 
 `npm test` passed all 22 tests and `npm run build` passed. The Phase 1 desktop and mobile browser regression checks also passed with simulated TDWeb data.
+
+The user directed Phase 2 to pass and advance on 2026-12-30. The [UAT record](02-UAT.md) distinguishes their acceptance from observed live behavior. The execution evidence above uses simulated TDWeb data.

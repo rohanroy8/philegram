@@ -9,7 +9,7 @@ The v1.0 milestone gives personal collections a dedicated workspace in the exist
 ### Phases
 
 - [x] **Phase 1: Chat and Personal workspaces** — Switch workspaces and move items between them. (completed 2026-12-30)
-- [ ] **Phase 2: Personal folder indexes** — Index posts in their Personal folders and return to the originals.
+- [x] **Phase 2: Personal folder indexes** — Index posts in their Personal folders and return to the originals. (completed 2026-12-30)
 - [ ] **Phase 3: Synced Philegram Personal folders** — Create folders in Personal and move conversations directly into an account-synced folder.
 
 ### Phase Details
@@ -39,7 +39,7 @@ Plans:
 2. A successful post sent from an indexed Personal folder appears in that folder's index. Switching workspaces during the send leaves the destination tied to where the send began. Sends from Chat stay out of Personal indexes.
 3. From a new entry or an older index section, a user can follow a link to the original post.
 
-**Plans:** 2 plans
+**Plans:** 2/2 plans complete
 
 Plans:
 **Wave 1**
@@ -66,5 +66,5 @@ Plans:
 | Phase | Plans complete | Status | Completed |
 | --- | --- | --- | --- |
 | 1. Chat and Personal workspaces | 1/1 | Complete | 2026-12-30 |
-| 2. Personal folder indexes | 2/2 | Awaiting live verification | — |
+| 2. Personal folder indexes | 2/2 | Complete | 2026-12-30 |
 | 3. Synced Philegram Personal folders | 0/TBD | Not started | — |

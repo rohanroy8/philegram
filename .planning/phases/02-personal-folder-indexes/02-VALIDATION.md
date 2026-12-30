@@ -1,8 +1,8 @@
 ---
 phase: "02"
 slug: personal-folder-indexes
-status: draft
-nyquist_compliant: false
+status: validated
+nyquist_compliant: true
 wave_0_complete: true
 created: "2026-12-30"
 ---
@@ -11,7 +11,7 @@ created: "2026-12-30"
 
 Use the repository's Node test runner through `npm test` and TypeScript/Vite through `npm run build`. Use fake TDWeb responses for signed-in UI checks and a real Telegram session for final acceptance.
 
-| Task | Requirements and decisions | Observable check | Evidence to collect |
+| Task | Requirements and decisions | Observable check | Evidence |
 | --- | --- | --- | --- |
 | 02-01-01 | INDX-01, INDX-02, D-01, D-02 | One eligible existing index opens from Personal and receives a successful send. A Chat or All Chats send does not enqueue. | Index service tests and signed-in browser fixture. |
 | 02-01-02 | INDX-01, D-02, D-03 | Canceling replacement causes no Telegram mutation. Confirming once maps the new index only after it is ready. Retry after partial failure keeps the old mapping, avoids duplicates, and retains old jobs at their original destinations. | Fake adapter and browser fixture, including missing versus unknown lookup and restart recovery. |
@@ -21,5 +21,13 @@ Use the repository's Node test runner through `npm test` and TypeScript/Vite thr
 
 ## Live Acceptance
 
-- In two Personal folders, use one compatible existing private index and create a second one. Send a post from each named folder and confirm each index lists its own entry.
-- From the pinned index and an older index section, open an original post and return to its original section. Check the in-app Back action on desktop and phone.
+- The 22 automated tests, production build, and simulated TDWeb browser checks passed. The browser checks covered separate folder indexes, a delayed send, approved replacement, and returning to current and older index sections.
+- The user accepted both [live acceptance scenarios](02-UAT.md) at closeout. No live Telegram observations were supplied.
+
+## Validation Audit 2026-12-30
+
+| Metric | Count |
+|---|---|
+| Gaps found | 0 |
+| Resolved | 0 |
+| Escalated | 0 |

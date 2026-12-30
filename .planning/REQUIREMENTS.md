@@ -14,9 +14,9 @@
 
 ### Personal indexes
 
-- [ ] **INDX-01**: Users can set up and open one private Telegram index channel per Personal folder. A compatible existing folder index stays usable.
-- [ ] **INDX-02**: Successful posts sent from a Personal folder with an index appear in that folder's index. Posts sent from Chat stay out of Personal indexes.
-- [ ] **INDX-03**: Users can open the original post from an index entry and reach older entries when the pinned index has rolled over to a new section.
+- [x] **INDX-01**: Users can set up and open one private Telegram index channel per Personal folder. A compatible existing folder index stays usable.
+- [x] **INDX-02**: Successful posts sent from a Personal folder with an index appear in that folder's index. Posts sent from Chat stay out of Personal indexes.
+- [x] **INDX-03**: Users can open the original post from an index entry and reach older entries when the pinned index has rolled over to a new section.
 
 ### Synced Personal folders
 
@@ -43,9 +43,9 @@
 | WORK-02 | Phase 1 | Complete |
 | WORK-03 | Phase 1 | Complete |
 | WORK-04 | Phase 1 | Complete |
-| INDX-01 | Phase 2 | In Progress |
-| INDX-02 | Phase 2 | In Progress |
-| INDX-03 | Phase 2 | In Progress |
+| INDX-01 | Phase 2 | Complete |
+| INDX-02 | Phase 2 | Complete |
+| INDX-03 | Phase 2 | Complete |
 | PERS-01 | Phase 3 | Pending |
 | PERS-02 | Phase 3 | Pending |
 | PERS-03 | Phase 3 | Pending |

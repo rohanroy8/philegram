@@ -17,10 +17,10 @@ Save files and information in Telegram and find the original posts again through
 - ✓ Create a private index channel for a Telegram folder. Successful posts sent through Philegram can be added to the pinned index, which links to older sections as it grows.
 - ✓ Switch between Chat and Personal from the top-right header on desktop and mobile. Phase 1 verified this on a phone with a live Telegram account.
 - ✓ Move conversations between workspaces from Chat details. Phase 1 verified the live move, existing history, refresh persistence, and return to Chat. Assignments are stored per account in the browser.
+- ✓ Use one private index per Personal folder, index eligible sends, and return from an original post to the originating index section. Phase 2 passed automated checks and was accepted by the user at closeout.
 
 ### Active
 
-- [ ] Keep one private Telegram index channel per Personal folder so users can look up saved posts and open the originals.
 - [ ] Let users create Philegram-only Personal folders, choose a folder from Chat details, and sync folders and conversation assignments across devices on the same Telegram account.
 
 ### Out of Scope
@@ -32,7 +32,7 @@ Save files and information in Telegram and find the original posts again through
 
 - The Solid, Vite, and TDWeb app currently shares one account session and Telegram folder list between the two workspaces. Phase 3 introduces a separate Philegram-only folder list for Personal. See [Phase 1 implementation](phases/01-chat-and-personal-workspaces/01-01-SUMMARY.md) and [Integration details](codebase/INTEGRATIONS.md).
 - Existing indexing is tied to the folder active at send time. It stores account-scoped mappings and a pending queue in the browser and writes the index to a private channel in Telegram.
-- Phase 2 will define how existing folder indexes carry over to Personal and which successful posts are indexed there.
+- Phase 2 delivered index setup, recovery, and navigation for the current folder model. Phase 3 will preserve existing indexes as Personal gains its own folder structure.
 
 ## Constraints
 
@@ -57,4 +57,4 @@ After each phase, update the requirement statuses, record decisions, and check t
 
 ---
 
-*Last updated 2026-12-30 after adding synced Personal folders to the roadmap.*
+*Last updated 2026-12-30 after Phase 2 acceptance.*
