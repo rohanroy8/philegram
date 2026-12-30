@@ -26,7 +26,7 @@ The v1.0 milestone gives personal collections a dedicated workspace in the exist
 **Plans:** 1 plan
 
 Plans:
-- [ ] 01-01: Deliver the workspace switch, persistent moves, and responsive chat details.
+- [x] 01-01: Deliver the workspace switch, persistent moves, and responsive chat details.
 
 ### Phase 2: Personal folder indexes
 **Goal:** Users can organize saved information in Personal folders and retrieve it through private Telegram index channels.
@@ -44,5 +44,5 @@ Plans:
 
 | Phase | Plans complete | Status | Completed |
 | --- | --- | --- | --- |
-| 1. Chat and Personal workspaces | 0/1 | Ready to execute | — |
+| 1. Chat and Personal workspaces | 1/1 | Awaiting live verification | — |
 | 2. Personal folder indexes | 0/TBD | Not started | — |

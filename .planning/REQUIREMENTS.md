@@ -32,10 +32,10 @@
 
 | Requirement | Phase | Status |
 | --- | --- | --- |
-| WORK-01 | Phase 1 | Pending |
-| WORK-02 | Phase 1 | Pending |
-| WORK-03 | Phase 1 | Pending |
-| WORK-04 | Phase 1 | Pending |
+| WORK-01 | Phase 1 | In Progress |
+| WORK-02 | Phase 1 | In Progress |
+| WORK-03 | Phase 1 | In Progress |
+| WORK-04 | Phase 1 | In Progress |
 | INDX-01 | Phase 2 | Pending |
 | INDX-02 | Phase 2 | Pending |
 | INDX-03 | Phase 2 | Pending |
