@@ -1,7 +1,7 @@
 ---
 phase: 01-chat-and-personal-workspaces
 verified: "2026-12-30T04:34:01Z"
-status: human_needed
+status: passed
 score: 5/5 must-haves verified with automated evidence
 covered_files:
   - .planning/phases/01-chat-and-personal-workspaces/01-01-PLAN.md
@@ -27,9 +27,11 @@ human_verification:
 
 | Requirement | Automated evidence | Live acceptance |
 | --- | --- | --- |
-| WORK-01 | Chromium verified desktop and 280px mobile headers, including larger text and focus. | Pending |
-| WORK-02 | Chromium verified moving from the source list to Personal and opening the same conversation history. | Pending |
-| WORK-03 | Chromium verified the reverse move and focus recovery. A simulated quota error kept details open and allowed retry. | Pending with the live move flow |
-| WORK-04 | Four workspace unit tests and Chromium reloads with two fixture accounts verified browser persistence and isolation. | Pending with the live refresh |
+| WORK-01 | Chromium verified desktop and 280px mobile headers, including larger text and focus. | Passed on a phone |
+| WORK-02 | Chromium verified moving from the source list to Personal and opening the same conversation history. | Passed with a live conversation |
+| WORK-03 | Chromium verified the reverse move and focus recovery. A simulated quota error kept details open and allowed retry. | Passed in the live move flow |
+| WORK-04 | Four workspace unit tests and Chromium reloads with two fixture accounts verified browser persistence and isolation. | Refresh persistence passed with a live account |
 
 All 17 tests and the production build passed. The existing folder index tests passed. The browser fixture also exercised invalid storage recovery and original-post navigation.
+
+Both [live acceptance checks](01-UAT.md) passed on 2026-12-30.
