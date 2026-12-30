@@ -21,6 +21,7 @@ Save files and information in Telegram and find the original posts again through
 ### Active
 
 - [ ] Keep one private Telegram index channel per Personal folder so users can look up saved posts and open the originals.
+- [ ] Let users create Philegram-only Personal folders, choose a folder from Chat details, and sync folders and conversation assignments across devices on the same Telegram account.
 
 ### Out of Scope
 
@@ -29,7 +30,7 @@ Save files and information in Telegram and find the original posts again through
 
 ## Context
 
-- The Solid, Vite, and TDWeb app shares one account session and folder list between the two workspaces. See [Phase 1 implementation](phases/01-chat-and-personal-workspaces/01-01-SUMMARY.md) and [Integration details](codebase/INTEGRATIONS.md).
+- The Solid, Vite, and TDWeb app currently shares one account session and Telegram folder list between the two workspaces. Phase 3 introduces a separate Philegram-only folder list for Personal. See [Phase 1 implementation](phases/01-chat-and-personal-workspaces/01-01-SUMMARY.md) and [Integration details](codebase/INTEGRATIONS.md).
 - Existing indexing is tied to the folder active at send time. It stores account-scoped mappings and a pending queue in the browser and writes the index to a private channel in Telegram.
 - Phase 2 will define how existing folder indexes carry over to Personal and which successful posts are indexed there.
 
@@ -47,6 +48,8 @@ Save files and information in Telegram and find the original posts again through
 | Use explicit Move to Personal and Move to Chat actions | Users control membership without encoding it in Telegram chat names. | Agreed |
 | Place the labeled switch in the top-right header | Makes the workspace switch available in the agreed location across layouts. | Agreed |
 | Keep a private index channel per Personal folder | Builds on the existing indexing feature and lets users browse individual collections. | Agreed |
+| Give Personal its own Philegram-only folders | Users can choose a destination from Chat details and keep their Telegram folder list separate. | Agreed for Phase 3 |
+| Sync Personal folders and assignments per account | Users see the same organization when they open Philegram on another device. | Agreed for Phase 3 |
 
 ## Evolution
 
@@ -54,4 +57,4 @@ After each phase, update the requirement statuses, record decisions, and check t
 
 ---
 
-*Last updated 2026-12-30 after Phase 1 acceptance.*
+*Last updated 2026-12-30 after adding synced Personal folders to the roadmap.*

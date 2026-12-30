@@ -2,7 +2,7 @@
 
 ## Overview
 
-The v1.0 milestone gives personal collections a dedicated workspace in the existing Telegram client. Phase 1 makes the two workspaces usable. Phase 2 lets users save and retrieve posts through their Personal folder indexes.
+The v1.0 milestone gives personal collections a dedicated workspace in the existing Telegram client. Phase 1 makes the two workspaces usable. Phase 2 lets users save and retrieve posts through their Personal folder indexes. Phase 3 adds Philegram-only folders that sync across devices.
 
 ## v1.0 Personal Workspace
 
@@ -10,6 +10,7 @@ The v1.0 milestone gives personal collections a dedicated workspace in the exist
 
 - [x] **Phase 1: Chat and Personal workspaces** — Switch workspaces and move items between them. (completed 2026-12-30)
 - [ ] **Phase 2: Personal folder indexes** — Index posts in their Personal folders and return to the originals.
+- [ ] **Phase 3: Synced Philegram Personal folders** — Create folders in Personal and move conversations directly into an account-synced folder.
 
 ### Phase Details
 
@@ -47,9 +48,23 @@ Plans:
 **Wave 2** *(blocked on Wave 1 completion)*
 - [x] 02-02: Preserve older section links and return from originals to the originating index section.
 
+### Phase 3: Synced Philegram Personal folders
+**Goal:** Users can organize conversations into their own Philegram Personal folders and see the same organization on another device signed in to the same account.
+**Mode:** mvp
+**Depends on:** Phase 2
+**Requirements:** PERS-01, PERS-02, PERS-03, PERS-04
+**Success Criteria** (what must be true):
+1. Users can create a named folder from Personal. The new folder appears only in Philegram and does not change the Telegram folder list used by Chat.
+2. From Chat details, **Move to folder…** shows the named Personal folders and an option to create one. Selecting a folder moves the conversation directly there. Users can move it to another Personal folder or back to Chat.
+3. Another device signed in to the same Telegram account shows the same Personal folders and conversation assignments. A different account sees its own folders and assignments.
+4. A Personal folder can use its own index. Existing entries and pending updates remain associated with their original channels through the change.
+
+**Plans:** TBD
+
 ### Progress
 
 | Phase | Plans complete | Status | Completed |
 | --- | --- | --- | --- |
 | 1. Chat and Personal workspaces | 1/1 | Complete | 2026-12-30 |
 | 2. Personal folder indexes | 2/2 | Awaiting live verification | — |
+| 3. Synced Philegram Personal folders | 0/TBD | Not started | — |

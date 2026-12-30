@@ -18,6 +18,13 @@
 - [ ] **INDX-02**: Successful posts sent from a Personal folder with an index appear in that folder's index. Posts sent from Chat stay out of Personal indexes.
 - [ ] **INDX-03**: Users can open the original post from an index entry and reach older entries when the pinned index has rolled over to a new section.
 
+### Synced Personal folders
+
+- [ ] **PERS-01**: Users can create named folders in Philegram's Personal workspace. Those folders do not appear in Telegram's folder list.
+- [ ] **PERS-02**: Users can choose a Personal folder from a **Move to folder…** dropdown in Chat details or create one there. A conversation can move to another Personal folder or back to Chat.
+- [ ] **PERS-03**: Personal folders and their conversation assignments sync across devices signed in to the same Telegram account and remain separate for different accounts.
+- [ ] **PERS-04**: Each new Personal folder can use its own Telegram index. Existing entries and pending updates stay tied to their original index channels when folder organization changes.
+
 ## v2 Requirements
 
 - Consider name markers as an optional shortcut for assigning items to Personal in bulk.
@@ -39,5 +46,9 @@
 | INDX-01 | Phase 2 | In Progress |
 | INDX-02 | Phase 2 | In Progress |
 | INDX-03 | Phase 2 | In Progress |
+| PERS-01 | Phase 3 | Pending |
+| PERS-02 | Phase 3 | Pending |
+| PERS-03 | Phase 3 | Pending |
+| PERS-04 | Phase 3 | Pending |
 
-**Coverage:** 7 v1 requirements, 7 mapped, 0 unmapped.
+**Coverage:** 11 v1 requirements, 11 mapped, 0 unmapped.
