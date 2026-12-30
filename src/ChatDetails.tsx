@@ -3,17 +3,47 @@ import { fileSize } from "./ChatFind";
 import { InlineImage } from "./InlineImage";
 import type { Message } from "./inbox";
 import type { Telegram } from "./telegram";
-import type { Workspace } from "./workspaces";
+import type { FolderDestination, PersonalFolder } from "./workspaces";
+
+export function PersonalFolderNameForm(props: {
+  value?: string;
+  action: string;
+  busy: boolean;
+  error?: string;
+  submit(name: string): void;
+  cancel(): void;
+}) {
+  let field: HTMLInputElement | undefined;
+  onSettled(() => { field?.focus(); });
+  return <form class="personal-folder-form" onSubmit={(event) => {
+    event.preventDefault();
+    if (!props.busy && field) props.submit(field.value);
+  }}>
+    <label>Folder name
+      <input ref={(input) => { field = input; }} name="folder-name" type="text" defaultValue={props.value ?? ""}
+        maxlength={80} required disabled={props.busy} />
+    </label>
+    <Show when={props.error}><p class="error-text" role="alert">{props.error}</p></Show>
+    <div class="personal-folder-controls">
+      <button class="text-action" type="submit" disabled={props.busy}>{props.action}</button>
+      <button class="text-action" type="button" disabled={props.busy} onClick={props.cancel}>Discard folder name</button>
+    </div>
+  </form>;
+}
 
 export function ChatDetails(props: {
   inlineImages: boolean;
   chatId: string;
   client: Telegram;
   inactive: boolean;
-  moveDestination?: Workspace;
+  moveDestination?: FolderDestination;
+  personalFolders: readonly PersonalFolder[];
   movePending: boolean;
   moveFailed: boolean;
-  move(): void;
+  createFolderError: string;
+  clearFolderError(): void;
+  move(destination: FolderDestination): Promise<boolean>;
+  createFolder(name: string): Promise<boolean>;
   close(): void;
   files(): void;
   open(message: string): void;
@@ -23,7 +53,23 @@ export function ChatDetails(props: {
   const [links, setLinks] = createSignal<Message[]>([]);
   const [loading, setLoading] = createSignal(true);
   const [failed, setFailed] = createSignal(false);
+  const [creating, setCreating] = createSignal(false);
+  let moveMenu: HTMLDetailsElement | undefined;
+  let moveTrigger: HTMLElement | undefined;
+  let createTrigger: HTMLButtonElement | undefined;
   let disposed = false;
+
+  function closeMoveMenu() {
+    setCreating(false);
+    if (moveMenu) moveMenu.open = false;
+  }
+
+  function move(destination: FolderDestination) {
+    if (props.movePending) return;
+    void props.move(destination).then((saved) => {
+      if (saved && !disposed) closeMoveMenu();
+    });
+  }
 
   onSettled(() => {
     void load();
@@ -47,7 +93,14 @@ export function ChatDetails(props: {
   }
 
   return <aside class="chat-details" aria-labelledby="chat-details-title" inert={props.inactive}
-    onKeyDown={(event) => { if (event.key === "Escape") props.close(); }}>
+    onKeyDown={(event) => {
+      if (event.key !== "Escape" || props.movePending) return;
+      if (moveMenu?.open) {
+        event.preventDefault();
+        closeMoveMenu();
+        moveTrigger?.focus();
+      } else props.close();
+    }}>
     <header class="details-heading">
       <h2 id="chat-details-title">Chat details</h2>
       <button id="close-chat-details" class="icon-button" type="button" aria-label="Close chat details" onClick={props.close}>
@@ -57,7 +110,47 @@ export function ChatDetails(props: {
     <div class="details-scroll">
       <Show when={props.moveDestination}>
         {(destination) => <div class="workspace-move">
-          <button type="button" aria-disabled={props.movePending ? "true" : "false"} onClick={props.move}>Move to {destination()}</button>
+          <details class="chat-move-destinations" ref={(element) => { moveMenu = element; }}
+            onToggle={(event) => {
+              if (!event.currentTarget.open && !props.movePending) setCreating(false);
+            }}>
+            <summary ref={(element) => { moveTrigger = element; }}>Move to folder…</summary>
+            <div aria-label="Move destination" role="group">
+              <For each={props.personalFolders} keyed={(folder) => folder.id}>
+                {(folder) => {
+                  const selected = () => {
+                    const target = destination();
+                    return target.kind === "personal-folder" && target.folderId === folder().id;
+                  };
+                  return <button type="button" aria-current={selected() ? "true" : undefined}
+                    disabled={selected() || props.movePending}
+                    onClick={() => move({ kind: "personal-folder", folderId: folder().id })}>
+                    {folder().name}{selected() ? " (current folder)" : ""}
+                  </button>;
+                }}
+              </For>
+              <Show when={destination().kind !== "chat"}>
+                <button type="button" disabled={props.movePending} onClick={() => move({ kind: "chat" })}>Move to Chat</button>
+              </Show>
+              <button ref={(element) => { createTrigger = element; }} type="button" disabled={props.movePending}
+                onClick={() => {
+                  props.clearFolderError();
+                  setCreating(true);
+                }}>Create folder…</button>
+            </div>
+            <Show when={creating()}>
+              <PersonalFolderNameForm action="Create folder and move chat" busy={props.movePending}
+                error={props.createFolderError}
+                submit={(name) => {
+                  void props.createFolder(name).then((saved) => { if (saved && !disposed) closeMoveMenu(); });
+                }}
+                cancel={() => {
+                  setCreating(false);
+                  props.clearFolderError();
+                  createTrigger?.focus();
+                }} />
+            </Show>
+          </details>
           <Show when={props.moveFailed}>
             <p class="error-text" role="alert">Couldn’t move this chat. Try again.</p>
           </Show>

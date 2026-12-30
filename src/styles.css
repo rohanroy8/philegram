@@ -143,6 +143,22 @@ h1, h2, h3, p { margin: 0; }
 .workspace-empty { padding: 24px; overflow-wrap: anywhere; }
 .workspace-empty h2 { font-size: 1.25rem; font-weight: 600; line-height: 1.2; }
 .workspace-empty p { margin-top: 8px; color: var(--muted); font-size: 1rem; line-height: 1.5; }
+.personal-folder-actions, .personal-folder-form { display: grid; gap: 8px; min-width: 0; }
+.personal-folder-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.personal-folder-controls > span { color: var(--muted); font-size: .875rem; }
+.personal-folder-controls button, .personal-manage-folder summary { min-height: 44px; }
+.personal-manage-folder summary { display: list-item; align-content: center; cursor: pointer; }
+.personal-folder-form label { display: grid; gap: 4px; }
+.personal-folder-form input {
+  min-width: 0;
+  min-height: 44px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+}
 
 .workspace {
   position: relative;
@@ -1004,6 +1020,22 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 .workspace-move button:hover, .workspace-move button[aria-disabled="true"] { background: var(--raised); }
 .workspace-move button[aria-disabled="true"] { cursor: wait; }
 .workspace-move .error-text { margin-top: 8px; color: #ffaaa3; }
+.chat-move-destinations summary {
+  min-height: 44px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.chat-move-destinations [role="group"] {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+}
+.chat-move-destinations .personal-folder-form { margin-top: 8px; }
+.chat-move-destinations .personal-folder-controls button { width: auto; }
+.chat-move-destinations button[aria-current="true"] { color: var(--muted); }
 .details-heading, .details-section-heading {
   display: flex;
   align-items: center;

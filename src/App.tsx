@@ -10,9 +10,11 @@ import {
 import { emptyIndex, FolderIndex, isIndexPost, originalTarget, originalUrl } from "./folder-index";
 import { AccountMenu, readPreferences, type AccountPage } from "./AccountMenu";
 import { Avatar, InlineImage, PhotoMessage } from "./InlineImage";
-import { ChatDetails } from "./ChatDetails";
+import { ChatDetails, PersonalFolderNameForm } from "./ChatDetails";
 import { ChatFind, fileKinds, fileSize } from "./ChatFind";
-import { moveWorkspaceChat, readPersonalChats, workspaceFor, workspaces, workspaceStorageKey, type Workspace } from "./workspaces";
+import { chatDestination, hydratePersonalChats, personalChatIds, personalWorkspaceKey, PersonalWorkspaceRepository,
+  workspaces, workspaceStorageKey, type FolderDestination, type PersonalFolder, type PersonalWorkspace,
+  type TelegramFolder, type Workspace } from "./workspaces";
 
 const avatarColors = ["sage", "clay", "gold", "lilac", "blue"];
 const detailsBreakpoint = "(min-width: 1000px)";
@@ -120,18 +122,29 @@ export function App() {
   const [authError, setAuthError] = createSignal("");
   const [loginBusy, setLoginBusy] = createSignal(false);
   const [phoneChange, setPhoneChange] = createSignal<"idle" | "editing" | "submitted">("idle");
-  const [chats, setChats] = createSignal<Chat[]>([]);
+  const [telegramChats, setTelegramChats] = createSignal<Chat[]>([]);
+  const [personalRows, setPersonalRows] = createSignal<Chat[]>([]);
+  const [unavailablePersonal, setUnavailablePersonal] = createSignal<string[]>([]);
   const [loadingChats, setLoadingChats] = createSignal(false);
   const [moreChats, setMoreChats] = createSignal(true);
   const [listError, setListError] = createSignal("");
   const [chatLoadError, setChatLoadError] = createSignal("");
   const [folders, setFolders] = createSignal<Folder[]>([]);
   const [workspace, setWorkspace] = createSignal<Workspace>("Chat");
-  const [personalChats, setPersonalChats] = createSignal<ReadonlySet<string>>();
+  const [personalState, setPersonalState] = createSignal<PersonalWorkspace>();
+  const personalFolders = () => personalState()?.folders ?? [];
+  const personalChats = createMemo(() => {
+    const state = personalState();
+    return state ? new Set(personalChatIds(state)) : undefined;
+  });
+  const chats = () => workspace() === "Chat" ? telegramChats() : personalRows();
   const [workspaceLoadError, setWorkspaceLoadError] = createSignal(false);
   const [movePending, setMovePending] = createSignal(false);
   const [moveError, setMoveError] = createSignal<string>();
   const [workspaceStatus, setWorkspaceStatus] = createSignal("");
+  const [folderEditor, setFolderEditor] = createSignal<{ kind: "create" } | { kind: "rename"; folder: PersonalFolder }>();
+  const [folderOperationError, setFolderOperationError] = createSignal("");
+  const [removingFolder, setRemovingFolder] = createSignal<string>();
   const [folderId, setFolderId] = createSignal(allChats);
   const [folderPicker, setFolderPicker] = createSignal(false);
   const [indexView, setIndexView] = createSignal<IndexView>({ kind: "checking" });
@@ -165,6 +178,11 @@ export function App() {
   let indexing: FolderIndex | undefined;
   let telegram: Telegram | undefined;
   let accountId = "";
+  let repository: PersonalWorkspaceRepository | undefined;
+  let workspaceRead = 0;
+  let personalPage = 0;
+  let chatFolderSelection = allChats;
+  let personalFolderSelection = allChats;
   let searchField: HTMLInputElement | undefined;
   let folderSwitcher: HTMLDivElement | undefined;
   let folderTrigger: HTMLButtonElement | undefined;
@@ -244,10 +262,9 @@ export function App() {
     visibility = new IntersectionObserver(recordVisible, { threshold: [0.5, 1] });
     function handleHash() { void followHash(); }
     function handleStorage(event: StorageEvent) {
-      if (auth() !== "ready" || !accountId || (event.key !== null && event.key !== workspaceStorageKey(accountId))) return;
-      loadWorkspaces();
-      const id = activeId();
-      if (id && !belongsToWorkspace(id)) closeConversation();
+      if (auth() !== "ready" || !accountId || (event.key !== null && event.key !== personalWorkspaceKey(accountId) &&
+        event.key !== workspaceStorageKey(accountId))) return;
+      void loadWorkspaces();
     }
     function handleOnline() {
       setOffline(false);
@@ -288,16 +305,36 @@ export function App() {
     };
   });
 
-  const folder = createMemo(() => folders().find((item) => item.id === folderId()));
+  const workspaceFolders = createMemo<(PersonalFolder | TelegramFolder)[]>(() => workspace() === "Personal"
+    ? personalFolders() : folders().map((item) => ({ ...item, kind: "telegram" as const })));
+  const folder = createMemo(() => workspaceFolders().find((item) => item.id === folderId()));
+  const personalFolder = () => {
+    const selected = folder();
+    return selected?.kind === "personal" ? selected : undefined;
+  };
+  const personalSelection = () => {
+    const state = personalState();
+    return state ? personalChatIds(state, folderId() === allChats ? undefined : folderId()) : [];
+  };
+  const currentIndexFolder = () => {
+    const current = personalFolder();
+    return current ? { id: current.legacyTelegramFolderId ?? current.id, name: current.name } : undefined;
+  };
+  const personalFolderForIndex = (id: string | undefined) => personalFolders()
+    .find((item) => id !== undefined && (item.id === id || item.legacyTelegramFolderId === id));
   const belongsToWorkspace = (id: string) => {
-    const membership = personalChats();
-    return Boolean(membership && !indexChats().has(id) && workspaceFor(membership, id) === workspace());
+    const state = personalState();
+    if (!state || indexChats().has(id)) return false;
+    const target = chatDestination(state, id);
+    if (workspace() === "Chat") return target.kind === "chat";
+    return folderId() === allChats ? target.kind !== "chat" :
+      target.kind === "personal-folder" && target.folderId === folderId();
   };
   const matchingChats = createMemo(() => {
     const query = search().trim().toLocaleLowerCase();
     return chats().filter((chat) => belongsToWorkspace(chat.id) && (!query || chat.title.toLocaleLowerCase().includes(query)));
   });
-  const workspaceHasMoreChats = () => moreChats() && (workspace() === "Chat" || Boolean(personalChats()?.size));
+  const workspaceHasMoreChats = () => moreChats();
   const active = createMemo(() => {
     const id = activeId();
     if (!id) return;
@@ -306,9 +343,9 @@ export function App() {
   const detailsChat = () => (wideWorkspace() ? detailsOpen() : compactDetails()) ? activeId() : undefined;
   const detailsOverlay = () => !wideWorkspace() && Boolean(detailsChat());
   const moveDestination = (id: string) => {
-    const membership = personalChats();
-    if (!membership || indexChats().has(id)) return;
-    return workspaceFor(membership, id) === "Chat" ? "Personal" : "Chat";
+    const state = personalState();
+    if (!state || indexChats().has(id)) return;
+    return chatDestination(state, id);
   };
   const unavailableIndex = () => {
     const view = indexView();
@@ -336,66 +373,170 @@ export function App() {
   }
 
   function resetWorkspaces() {
-    setPersonalChats(undefined);
+    repository = undefined;
+    workspaceRead += 1;
+    chatLoad += 1;
+    personalPage = 0;
+    chatFolderSelection = allChats;
+    personalFolderSelection = allChats;
+    setFolderId(allChats);
+    setPersonalState(undefined);
+    setPersonalRows([]);
+    setUnavailablePersonal([]);
+    setLoadingChats(false);
     setWorkspace("Chat");
     setWorkspaceLoadError(false);
     setMovePending(false);
     setMoveError(undefined);
     setWorkspaceStatus("");
+    setFolderEditor(undefined);
+    setRemovingFolder(undefined);
+    setFolderOperationError("");
   }
 
-  function loadWorkspaces() {
+  async function loadWorkspaces() {
     if (!accountId) return;
+    let storage: Storage;
     try {
-      setPersonalChats(readPersonalChats(localStorage, accountId));
+      storage = localStorage;
+    } catch {
+      setWorkspaceLoadError(true);
+      return;
+    }
+    if (!repository) {
+      const client = telegram;
+      const next = new PersonalWorkspaceRepository(storage, accountId, async (key, action) => {
+        const write = () => {
+          if (repository !== next || telegram !== client) throw new Error("The Telegram session changed.");
+          return action();
+        };
+        return navigator.locks ? navigator.locks.request(key, write) : write();
+      });
+      repository = next;
+    }
+    const current = repository;
+    const request = ++workspaceRead;
+    const isCurrent = () => current === repository && request === workspaceRead;
+    try {
+      const known = new Map(folders().map((item) => [item.id, item.name]));
+      const prefix = `philegram.index.${current.accountId}.folder.`;
+      const legacy = Object.keys(storage).flatMap((key) => {
+        if (!key.startsWith(prefix)) return [];
+        const match = /^([1-9]\d*)(?:\.setup)?$/.exec(key.slice(prefix.length));
+        return match ? [{ id: match[1], name: known.get(match[1]) ?? `Saved folder ${match[1]}` }] : [];
+      });
+      const state = await current.load(legacy);
+      if (!isCurrent()) return;
+      publishPersonalState(state);
       setWorkspaceLoadError(false);
     } catch {
-      setPersonalChats(undefined);
-      setWorkspaceLoadError(true);
+      if (isCurrent()) setWorkspaceLoadError(true);
     }
   }
 
-  function switchWorkspace(next: Workspace) {
+  function publishPersonalState(state: PersonalWorkspace) {
+    setPersonalState(state);
+    if (personalFolderSelection !== allChats && !state.folders.some((item) => item.id === personalFolderSelection)) {
+      personalFolderSelection = allChats;
+      if (workspace() === "Personal") {
+        switchFolder(allChats);
+        return;
+      }
+    }
+    if (workspace() === "Personal") reloadPersonalChats();
+  }
+
+  function switchWorkspace(next: Workspace, destination?: string, keepConversation = false) {
     if (!personalChats() || workspace() === next) return;
-    closeConversation();
-    setFolderPicker(false);
-    setSearch("");
     setWorkspaceStatus("");
     setWorkspace(next);
-    void refreshIndex(next);
+    const id = destination ?? (next === "Chat" ? chatFolderSelection : personalFolderSelection);
+    switchFolder(id, Boolean(destination), next, keepConversation, true);
   }
 
-  async function moveChat(id: string) {
-    const destination = moveDestination(id);
-    const account = accountId;
-    const client = telegram;
-    if (!destination || !account || !client || movePending() || activeId() !== id) return;
-    const source = workspace();
-    const position = Math.max(0, matchingChats().findIndex((chat) => chat.id === id));
-    const isCurrentAccount = () => telegram === client && accountId === account && auth() === "ready";
-    const write = () => isCurrentAccount() ? moveWorkspaceChat(localStorage, account, id, destination) : undefined;
+  async function savePersonal<T>(
+    change: (current: PersonalWorkspaceRepository) => Promise<{ state: PersonalWorkspace; value: T }>,
+    onSuccess: (value: T, unchanged: boolean) => void, onError: (message: string) => void,
+  ) {
+    const current = repository;
+    if (!current || movePending() || auth() !== "ready") return;
+    const sourceWorkspace = workspace();
+    const sourceFolder = folderId();
+    const sourceChat = activeId();
+    const isCurrent = () => current === repository && auth() === "ready";
+    const sameView = () => sourceWorkspace === workspace() && sourceFolder === folderId() && sourceChat === activeId();
+    workspaceRead += 1;
     setMovePending(true);
     setMoveError(undefined);
-    setWorkspaceStatus("");
+    setFolderOperationError("");
     try {
-      const assignments = navigator.locks ? await navigator.locks.request(workspaceStorageKey(account), write) : write();
-      if (!assignments || !isCurrentAccount()) return;
-      setPersonalChats(assignments);
-      setWorkspaceStatus(`Moved to ${destination}.`);
-      if (activeId() !== id || workspace() !== source) return;
-      closeConversation();
-      requestAnimationFrame(() => {
-        if (!isCurrentAccount() || activeId() || workspace() !== source) return;
-        const rows = matchingChats();
-        const row = rows[Math.min(position, rows.length - 1)];
-        const next = row ? document.getElementById(`chat-row-${row.id}`) : null;
-        (next ?? document.getElementById(`workspace-${source}`))?.focus();
-      });
-    } catch {
-      if (isCurrentAccount() && activeId() === id) setMoveError(id);
+      const { state, value } = await change(current);
+      if (!isCurrent()) return;
+      const unchanged = sameView();
+      workspaceRead += 1;
+      publishPersonalState(state);
+      onSuccess(value, unchanged);
+    } catch (error) {
+      if (isCurrent() && sameView()) onError(errorText(error));
     } finally {
-      if (isCurrentAccount()) setMovePending(false);
+      if (isCurrent()) setMovePending(false);
     }
+  }
+
+  function showMove(destination: FolderDestination) {
+    const next = destination.kind === "chat" ? "Chat" : "Personal";
+    const target = destination.kind === "personal-folder" ? destination.folderId : allChats;
+    if (workspace() !== next) switchWorkspace(next, target, true);
+    else switchFolder(target, true, next, true);
+    setCompactDetails(false);
+    const current = repository;
+    requestAnimationFrame(() => {
+      if (current !== repository || next !== workspace() || target !== folderId()) return;
+      const name = next === "Chat" ? "Chat" :
+        personalFolders().find(({ id }) => id === target)?.name ?? "Personal · All Chats";
+      setWorkspaceStatus(`Moved to ${name}.`);
+      conversationTitle?.focus({ preventScroll: true });
+    });
+  }
+
+  function moveChat(id: string, destination: FolderDestination) {
+    if (!moveDestination(id) || activeId() !== id) return Promise.resolve(false);
+    let saved = false;
+    return savePersonal((current) => current.move(id, destination), (_, unchanged) => {
+      saved = true;
+      if (unchanged) showMove(destination);
+    }, () => setMoveError(id)).then(() => saved);
+  }
+
+  function savePersonalFolder(name: string, chatId?: string) {
+    if (chatId && (!moveDestination(chatId) || activeId() !== chatId)) return Promise.resolve(false);
+    const editor = chatId ? undefined : folderEditor();
+    let saved = false;
+    const onError = setFolderOperationError;
+    const operation = editor?.kind === "rename"
+      ? (current: PersonalWorkspaceRepository) => current.rename(editor.folder.id, name)
+      : (current: PersonalWorkspaceRepository) => current.create(name, chatId);
+    return savePersonal<PersonalFolder | void>(operation, (created, unchanged) => {
+      saved = true;
+      if (!unchanged) return;
+      setFolderEditor(undefined);
+      setRemovingFolder(undefined);
+      if (created && chatId) showMove({ kind: "personal-folder", folderId: created.id });
+      else if (created) switchFolder(created.id);
+      if (!chatId) requestAnimationFrame(() => folderTrigger?.focus());
+    }, onError).then(() => saved);
+  }
+
+  function editPersonalFolder(direction: -1 | 1 | "remove") {
+    const current = personalFolder();
+    if (!current) return;
+    void savePersonal((storage) => direction === "remove" ? storage.remove(current.id) : storage.reorder(current.id, direction),
+      () => {
+        if (direction === "remove") {
+          setFolderPicker(false);
+          requestAnimationFrame(() => folderTrigger?.focus());
+        }
+      }, setFolderOperationError);
   }
 
   async function startTelegram() {
@@ -408,7 +549,7 @@ export function App() {
     resetWorkspaces();
     setAccount({ id: "", name: "" });
     setAccountPage(undefined);
-    setChats([]);
+    setTelegramChats([]);
     indexing?.stop();
     indexing = undefined;
     setFolders([]);
@@ -450,7 +591,7 @@ export function App() {
           setAuth(step);
           if (step === "ready") {
             restoreFolder();
-            queueMicrotask(() => {
+            void loadWorkspaces().then(() => {
               if (attempt !== signInAttempt) return;
               void followHash();
               void indexing?.drain();
@@ -486,15 +627,23 @@ export function App() {
           setIndexError("");
           void refreshIndex();
         },
-        chats: setChats,
+        chats: (list) => {
+          setTelegramChats(list);
+          if (workspace() !== "Personal") return;
+          const rows = new Map(list.map((row) => [row.id, row]));
+          setPersonalRows((current) => current.map((row) => rows.get(row.id) ?? row)
+            .sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id)));
+        },
         folders: (list) => {
           const first = folders().length === 0 && list.length > 0;
           setFolders(list);
           if (auth() !== "ready") return;
           if (first) restoreFolder(list);
-          else if (folderId() !== allChats && !list.some(({ id }) => id === folderId())) {
-            switchFolder(list[0]?.id ?? allChats);
+          else if (chatFolderSelection !== allChats && !list.some(({ id }) => id === chatFolderSelection)) {
+            chatFolderSelection = list[0]?.id ?? allChats;
+            if (workspace() === "Chat") switchFolder(chatFolderSelection);
           }
+          if (first) void loadWorkspaces();
         },
         connection: (state) => {
           setConnection(state);
@@ -551,30 +700,55 @@ export function App() {
     try { saved = localStorage.getItem(`philegram.folder.${accountId}`); } catch { /* Use the first folder. */ }
     const first = available[0]?.id;
     const id = saved && (saved === allChats || available.some(({ id }) => id === saved)) ? saved : first ?? allChats;
-    switchFolder(id, false);
+    if (workspace() === "Chat") switchFolder(id, false);
+    else chatFolderSelection = id;
   }
 
-  function switchFolder(id: string, remember = true, view = workspace()) {
-    const changed = folderId() !== id;
+  function switchFolder(id: string, remember = true, view = workspace(), keepConversation = false, workspaceChanged = false) {
+    const changed = folderId() !== id || workspaceChanged;
     setFolderId(id);
     setFolderPicker(false);
-    try {
-      if (remember) localStorage.setItem(`philegram.folder.${accountId}`, id);
-    } catch { /* The selected folder remains usable for this session. */ }
     if (changed) {
-      closeConversation();
-      setChats([]);
+      if (!keepConversation) closeConversation();
+      setFolderEditor(undefined);
+      setRemovingFolder(undefined);
+      setFolderOperationError("");
       setSearch("");
       setListError("");
     }
-    telegram?.selectFolder(id);
-    void loadMoreChats(id);
-    void refreshIndex(view, id);
+    if (view === "Chat") {
+      if (id !== chatFolderSelection) setTelegramChats([]);
+      chatFolderSelection = id;
+      try {
+        if (remember) localStorage.setItem(`philegram.folder.${accountId}`, id);
+      } catch { /* The selected folder remains usable for this session. */ }
+      telegram?.selectFolder(id);
+      void loadMoreChats(id);
+    } else {
+      personalFolderSelection = id;
+      reloadPersonalChats();
+    }
+    const current = repository;
+    queueMicrotask(() => {
+      if (current === repository && workspace() === view && folderId() === id) void refreshIndex(view, id);
+    });
+  }
+
+  function reloadPersonalChats() {
+    const request = ++chatLoad;
+    queueMicrotask(() => {
+      if (request !== chatLoad || workspace() !== "Personal") return;
+      personalPage = 0;
+      setUnavailablePersonal([]);
+      const first = new Set(personalSelection().slice(0, 35));
+      setPersonalRows((current) => current.filter((chat) => first.has(chat.id)));
+      void loadMoreChats(folderId());
+    });
   }
 
   async function refreshIndex(view = workspace(), id = folderId()) {
     const request = ++indexRequest;
-    const current = folders().find((item) => item.id === id);
+    const current = currentIndexFolder();
     const service = indexing;
     setIndexChats(service?.channels() ?? new Set<string>());
     setIndexView({ kind: "checking" });
@@ -597,8 +771,31 @@ export function App() {
     if (!client || (loadingChats() && nextFolder === undefined)) return;
     const request = ++chatLoad;
     setLoadingChats(true);
-    setMoreChats(client.hasMoreChats(id));
     setChatLoadError("");
+    if (workspace() === "Personal") {
+      const current = repository;
+      const isCurrent = () => telegram === client && repository === current && chatLoad === request &&
+        workspace() === "Personal" && folderId() === id;
+      try {
+        const selection = personalSelection();
+        const fresh = selection.slice(personalPage, personalPage + 35);
+        const failed = nextFolder === undefined ? unavailablePersonal() : [];
+        setMoreChats(personalPage + 35 < selection.length);
+        const result = await hydratePersonalChats([...new Set([...failed, ...fresh])], client, isCurrent);
+        if (!isCurrent()) return;
+        personalPage += fresh.length;
+        setUnavailablePersonal(result.unavailable);
+        setPersonalRows((current) => {
+          const rows = new Map(current.map((row) => [row.id, row]));
+          for (const chat of result.chats) rows.set(chat.id, chat);
+          return [...rows.values()].sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id));
+        });
+      } finally {
+        if (isCurrent()) setLoadingChats(false);
+      }
+      return;
+    }
+    setMoreChats(client.hasMoreChats(id));
     try {
       await client.loadChats(id);
       if (telegram === client && request === chatLoad) setMoreChats(client.hasMoreChats(id));
@@ -611,20 +808,21 @@ export function App() {
 
   async function prepareIndex(action: "create" | "retry" | { replace: string }, openAfter = false) {
     const current = folder();
+    const binding = currentIndexFolder();
     const service = indexing;
-    if (!current || !service || indexBusy() || workspace() !== "Personal" || auth() !== "ready") return;
+    if (!current || !binding || !service || indexBusy() || workspace() !== "Personal" || auth() !== "ready") return;
     indexRequest += 1;
     setIndexBusy(current.id);
     const visible = () => service === indexing && current.id === folderId() && workspace() === "Personal" && auth() === "ready";
     try {
-      const channel = await service.setup(current, action);
+      const channel = await service.setup(binding, action);
       if (visible()) {
         await refreshIndex();
         if (openAfter && channel && visible()) await openFolderIndex(channel);
       }
       if (service === indexing) void service.drain();
     } catch (error) {
-      if (visible()) setIndexView({ kind: "unavailable", channel: service.channel(current.id), error: errorText(error), setup: true });
+      if (visible()) setIndexView({ kind: "unavailable", channel: service.channel(binding.id), error: errorText(error), setup: true });
     } finally {
       if (service === indexing) {
         setIndexChats(service.channels());
@@ -635,14 +833,15 @@ export function App() {
 
   async function openFolderIndex(channel: string) {
     const current = folder();
+    const binding = currentIndexFolder();
     const service = indexing;
     const client = telegram;
-    if (!current || !service || !client || workspace() !== "Personal") return;
+    if (!current || !binding || !service || !client || workspace() !== "Personal") return;
     const navigation = ++linkNavigation;
     const isCurrent = () => navigation === linkNavigation && service === indexing && client === telegram &&
       current.id === folderId() && workspace() === "Personal" && auth() === "ready";
     try {
-      if (await service.lookup(current) !== channel) {
+      if (await service.lookup(binding) !== channel) {
         if (isCurrent()) await refreshIndex();
         return;
       }
@@ -661,13 +860,15 @@ export function App() {
       const chat = await client.chat(id);
       if (returnTo) await client.message(id, message);
       if (request !== linkNavigation || client !== telegram || auth() !== "ready") return;
-      const membership = personalChats();
-      const indexFolder = indexing?.folderForChannel(id);
-      if (indexFolder && folders().some(({ id }) => id === indexFolder)) {
-        switchWorkspace("Personal");
-        if (folderId() !== indexFolder) switchFolder(indexFolder, true, "Personal");
-      } else if (membership) {
-        switchWorkspace(workspaceFor(membership, id));
+      const state = personalState();
+      const indexFolder = personalFolderForIndex(indexing?.folderForChannel(id))?.id;
+      const destination = state ? chatDestination(state, id) : undefined;
+      if (indexFolder || (destination && destination.kind !== "chat")) {
+        const target = indexFolder ?? (destination?.kind === "personal-folder" ? destination.folderId : allChats);
+        if (workspace() !== "Personal") switchWorkspace("Personal", target);
+        else if (folderId() !== target) switchFolder(target);
+      } else if (state) {
+        switchWorkspace("Chat");
       }
       if (returnTo) history.pushState(null, "", originalUrl(id, message));
       await openChat(chat, { message }, false, { folder: indexFolder, returnTo });
@@ -744,7 +945,7 @@ export function App() {
     const showIndex = indexChats().has(chat.id);
     setIndexConversation(showIndex ? chat.id : undefined);
     indexConversationFolder = showIndex ? navigation?.folder ?? (chat.id === previous ? indexConversationFolder : undefined) ??
-      indexing?.folderForChannel(chat.id) : undefined;
+      personalFolderForIndex(indexing?.folderForChannel(chat.id))?.id : undefined;
     if (navigation || chat.id !== previous) setIndexReturn(navigation?.returnTo);
     setJumped(start === "pinned" ? undefined : start?.message);
     lastTyping = 0;
@@ -899,11 +1100,12 @@ export function App() {
       const [chat, section] = await Promise.all([client.chat(origin.channel), client.message(origin.channel, origin.section)]);
       if (request !== linkNavigation || client !== telegram || auth() !== "ready") return;
       if (!isIndexPost(section)) throw new Error("Index section unavailable.");
-      if (!folders().some(({ id }) => id === origin.folder)) throw new Error("The Personal folder is unavailable.");
-      switchWorkspace("Personal");
-      if (folderId() !== origin.folder) switchFolder(origin.folder, true, "Personal");
+      const target = personalFolderForIndex(origin.folder)?.id;
+      if (!target) throw new Error("The Personal folder is unavailable.");
+      if (workspace() !== "Personal") switchWorkspace("Personal", target);
+      else if (folderId() !== target) switchFolder(target);
       history.replaceState(null, "", originalUrl(origin.channel, origin.section));
-      await openChat(chat, { message: origin.section }, false, { folder: origin.folder, focusLink: origin.link });
+      await openChat(chat, { message: origin.section }, false, { folder: target, focusLink: origin.link });
     } catch {
       if (request === linkNavigation && client === telegram) {
         setConversationError("Couldn’t return to this index section. Use Back to index to retry.");
@@ -1057,7 +1259,7 @@ export function App() {
     const index = indexView();
     const originFolder = folderId();
     const destination = workspace() === "Personal" && originFolder !== allChats && index.kind === "ready" &&
-      chat && belongsToWorkspace(chat.id) && chats().some((row) => row.id === chat.id) ? index.channel : undefined;
+      chat && belongsToWorkspace(chat.id) ? index.channel : undefined;
     const service = indexing;
     if (!client || !chat?.writable || indexChats().has(chat.id) || (!text && !item) || sending() || (item && upload())) return;
     const id = chat.id;
@@ -1251,8 +1453,8 @@ export function App() {
               <button type="button" class="brand-mark" aria-label="Open menu" title="Menu"
                 onClick={() => setAccountPage("Menu")}><i /><i /><i /></button>
             </div>
-            <nav class="rail-folders" aria-label="Telegram folders">
-              <For each={[{ id: allChats, name: "All Chats" }, ...folders()]} keyed={(item) => item.id}>
+            <nav class="rail-folders" aria-label={workspace() === "Chat" ? "Telegram folders" : "Personal folders"}>
+              <For each={[{ id: allChats, name: "All Chats" }, ...workspaceFolders()]} keyed={(item) => item.id}>
                 {(item) => <button class="rail-folder" type="button" aria-current={item().id === folderId() ? "true" : undefined}
                   title={item().name} onClick={() => switchFolder(item().id)}>
                   <span class={item().id === allChats ? "icon icon--layers" : "icon icon--folder"} aria-hidden="true" />
@@ -1287,8 +1489,8 @@ export function App() {
                   </button>
                 </h1>
                 <Show when={folderPicker()}>
-                  <ul id="folder-options" class="folder-options" aria-label="Telegram folders and actions">
-                    <For each={[...folders(), { id: allChats, name: "All Chats" }]} keyed={(item) => item.id}>
+                  <ul id="folder-options" class="folder-options" aria-label={workspace() === "Chat" ? "Telegram folders" : "Personal folders"}>
+                    <For each={[{ id: allChats, name: "All Chats" }, ...workspaceFolders()]} keyed={(item) => item.id}>
                       {(item) => <li><button type="button" aria-current={item().id === folderId() ? "true" : undefined}
                         onClick={() => {
                           switchFolder(item().id);
@@ -1299,6 +1501,63 @@ export function App() {
                 </Show>
               </div>
               <Show when={workspace() === "Personal"}>
+                <div class="personal-folder-actions">
+                  <div class="personal-folder-controls">
+                    <button id="personal-create-folder" class="text-action" type="button" disabled={movePending()}
+                      onClick={() => {
+                        setFolderOperationError("");
+                        setRemovingFolder(undefined);
+                        setFolderEditor({ kind: "create" });
+                      }}>Create folder</button>
+                    <span>{personalSelection().length === 1 ? "1 chat" : `${personalSelection().length} chats`}</span>
+                  </div>
+                  <Show when={personalFolder()?.id} keyed>
+                    {(selectedId) => <details class="personal-manage-folder">
+                      <summary>Manage folder</summary>
+                      <div class="personal-folder-controls">
+                        <button id="personal-rename-folder" class="text-action" type="button" disabled={movePending()}
+                          onClick={() => {
+                            setRemovingFolder(undefined);
+                            setFolderOperationError("");
+                            const selected = personalFolder();
+                            if (selected) setFolderEditor({ kind: "rename", folder: selected });
+                          }}>Rename folder</button>
+                        <button class="text-action" type="button" disabled={movePending() || personalFolders()[0]?.id === selectedId}
+                          onClick={() => editPersonalFolder(-1)}>Move up</button>
+                        <button class="text-action" type="button" disabled={movePending() || personalFolders().at(-1)?.id === selectedId}
+                          onClick={() => editPersonalFolder(1)}>Move down</button>
+                        <button class="text-action" type="button" disabled={movePending()}
+                          onClick={() => {
+                            setFolderEditor(undefined);
+                            setFolderOperationError("");
+                            setRemovingFolder(selectedId);
+                          }}>Remove folder</button>
+                      </div>
+                      <Show when={removingFolder() === selectedId}>
+                        <p>Remove {personalFolder()?.name}? Conversations will remain in your account.</p>
+                        <div class="personal-folder-controls">
+                          <button class="text-action" type="button" disabled={movePending()}
+                            onClick={() => editPersonalFolder("remove")}>Remove folder</button>
+                          <button class="text-action" type="button" disabled={movePending()}
+                            onClick={() => setRemovingFolder(undefined)}>Keep folder</button>
+                        </div>
+                      </Show>
+                    </details>}
+                  </Show>
+                  <Show when={folderEditor()} keyed>
+                    {(editor) => <PersonalFolderNameForm value={editor.kind === "rename" ? editor.folder.name : ""}
+                      action={editor.kind === "rename" ? "Save folder name" : "Create folder"} busy={movePending()}
+                      error={folderOperationError()} submit={(name) => { void savePersonalFolder(name); }}
+                      cancel={() => {
+                        setFolderEditor(undefined);
+                        setFolderOperationError("");
+                        document.getElementById(editor.kind === "rename" ? "personal-rename-folder" : "personal-create-folder")?.focus();
+                      }} />}
+                  </Show>
+                  <Show when={!folderEditor() && folderOperationError()}>
+                    <p class="error-text" role="alert">{folderOperationError()}</p>
+                  </Show>
+                </div>
                 <div class="folder-index-control">
                   <Show when={folder()} fallback={<p>Choose a folder to open or create its index.</p>}>
                     <button id="folder-index-open" class="folder-index-action" type="button"
@@ -1352,14 +1611,16 @@ export function App() {
               <Show when={workspaceLoadError()}>
                 <p class="list-empty error-text" role="alert">Couldn’t load your workspaces.</p>
                 <button class="text-action list-action" type="button" onClick={() => {
-                  loadWorkspaces();
-                  if (personalChats()) requestAnimationFrame(() => document.getElementById(`workspace-${workspace()}`)?.focus());
+                  void loadWorkspaces().then(() => {
+                    if (personalChats()) requestAnimationFrame(() => document.getElementById(`workspace-${workspace()}`)?.focus());
+                  });
                 }}>Reload workspaces</button>
               </Show>
               <Show when={!workspaceLoadError() && (!personalChats() || loadingChats())}>
                 <p class="list-empty" role="status">Loading chats…</p>
               </Show>
-              <Show when={personalChats() && !matchingChats().length && !loadingChats() && !workspaceHasMoreChats() && !chatLoadError()}>
+              <Show when={personalChats() && !matchingChats().length && !loadingChats() && !workspaceHasMoreChats() &&
+                !chatLoadError() && !unavailablePersonal().length}>
                 <div class="workspace-empty" role="status">
                   <Show when={!search().trim()} fallback={<h2>No matching chats</h2>}>
                     <Show when={workspace() === "Personal"} fallback={<>
@@ -1368,7 +1629,7 @@ export function App() {
                     </>}>
                       <Show when={personalChats()?.size && folderId() !== allChats} fallback={<>
                         <h2>No personal chats yet</h2>
-                        <p>Open a chat in Chat, then choose Move to Personal in Chat details.</p>
+                        <p>Open a chat in Chat, then choose Move to folder… in Chat details.</p>
                       </>}>
                         <h2>No personal chats in this folder</h2>
                         <p>Choose All Chats to see your other personal chats.</p>
@@ -1376,6 +1637,11 @@ export function App() {
                     </Show>
                   </Show>
                 </div>
+              </Show>
+              <Show when={workspace() === "Personal" && Boolean(unavailablePersonal().length)}>
+                <p class="list-empty error-text" role="status">Some assigned chats are unavailable. Their folder assignments are saved.</p>
+                <button class="text-action list-action" type="button" disabled={loadingChats()}
+                  onClick={() => { void loadMoreChats(); }}>Retry unavailable chats</button>
               </Show>
               <Show when={personalChats() && chatLoadError()}>
                 <p class="list-empty error-text" role="alert">Couldn’t load chats.</p>
@@ -1631,8 +1897,10 @@ export function App() {
           </section>
           <Show when={detailsChat()} keyed>
             {(id) => <ChatDetails inlineImages={preferences().inlineImages} chatId={id} client={telegram!} close={closeDetails}
-              inactive={Boolean(accountPage())} moveDestination={moveDestination(id)} movePending={movePending()} moveFailed={moveError() === id}
-              move={() => { void moveChat(id); }} files={() => { setCompactDetails(false); setFindMode("Files"); }}
+              inactive={Boolean(accountPage())} moveDestination={moveDestination(id)} personalFolders={personalFolders()}
+              movePending={movePending()} moveFailed={moveError() === id} createFolderError={folderOperationError()}
+              clearFolderError={() => setFolderOperationError("")} move={(destination) => moveChat(id, destination)}
+              createFolder={(name) => savePersonalFolder(name, id)} files={() => { setCompactDetails(false); setFindMode("Files"); }}
               open={(message) => {
                 setCompactDetails(false);
                 const chat = active();
