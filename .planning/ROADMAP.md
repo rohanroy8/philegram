@@ -49,7 +49,7 @@ Plans:
 - [x] 02-02: Preserve older section links and return from originals to the originating index section.
 
 ### Phase 3: Synced Philegram Personal folders
-**Goal:** Users can organize conversations into their own Philegram Personal folders and see the same organization on another device signed in to the same account.
+**Goal:** Users can organize conversations into Philegram Personal folders that sync across devices on the same account. Phase 3 also refreshes Philegram's branding, phone login, settings, and overall client experience.
 **Mode:** mvp
 **Depends on:** Phase 2
 **Requirements:** PERS-01, PERS-02, PERS-03, PERS-04
@@ -58,8 +58,48 @@ Plans:
 2. From Chat details, **Move to folder…** shows the named Personal folders and an option to create one. Selecting a folder moves the conversation directly there. Users can move it to another Personal folder or back to Chat.
 3. Another device signed in to the same Telegram account shows the same Personal folders and conversation assignments. A different account sees its own folders and assignments.
 4. A Personal folder can use its own index. Existing entries and pending updates remain associated with their original channels through the change.
+5. The updated Philegram logo appears on the login screen and wherever the client displays its branding.
+6. Users can choose a country and its calling code from a dropdown on the login screen, enter their phone number, and continue through Telegram sign-in.
+7. Capture reference screenshots of Telegram settings to identify useful settings and flows. Implement the selected settings in Philegram's own visual design.
+8. Identify and address usability issues in the client, then verify the updated flows on desktop and mobile.
 
-**Plans:** TBD
+**Plans:** 0/13 plans complete
+
+Plans:
+**Wave 1**
+- [ ] 03-01: Local Personal folders and direct moves
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 03-02: Private index migration and continuity
+- [ ] 03-03: Verified Telegram confirmation and sync sessions
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 03-04: Country-aware sign-in and Philegram branding
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 03-05: Account-scoped folder sync, offline edits and conflict resolution
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 03-06: Settings navigation and both Chat Folder scopes
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 03-07: Themes, chat appearance and night modes
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 03-08: Web Interface controls and responsive chat polish
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 03-09: Localization runtime and complete English message inventory
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 03-10: Localize folder settings, appearance, Interface and sync
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 03-11: Complete first ten non-English interface catalogs
+- [ ] 03-12: Complete remaining nine non-English interface catalogs
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 03-13: Phase integration, preview infrastructure and live acceptance
 
 ### Progress
 
@@ -67,4 +107,4 @@ Plans:
 | --- | --- | --- | --- |
 | 1. Chat and Personal workspaces | 1/1 | Complete | 2026-12-30 |
 | 2. Personal folder indexes | 2/2 | Complete | 2026-12-30 |
-| 3. Synced Philegram Personal folders | 0/TBD | Not started | — |
+| 3. Synced Philegram Personal folders | 0/13 | Planned | — |
