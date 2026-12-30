@@ -7,7 +7,7 @@ import {
   Telegram, errorText, loadTdWeb, type Account, type AuthStep, type MessageChange, type SponsoredMessage, type SponsoredMessages,
 } from "./telegram";
 
-import { emptyIndex, FolderIndex, isIndexPost, originalTarget } from "./folder-index";
+import { emptyIndex, FolderIndex, isIndexPost, originalTarget, originalUrl } from "./folder-index";
 import { AccountMenu, readPreferences, type AccountPage } from "./AccountMenu";
 import { Avatar, InlineImage, PhotoMessage } from "./InlineImage";
 import { ChatDetails } from "./ChatDetails";
@@ -85,6 +85,8 @@ type Upload = { item: DraftFile; caption: string; percent?: number; error?: stri
 type ConversationStart = "pinned" | { message: string };
 type IndexView = { kind: "checking" | "missing" } | { kind: "ready"; channel: string } |
   { kind: "unavailable"; channel?: string; error: string; setup?: boolean };
+type IndexReturn = { channel: string; folder: string; section: string; link: string };
+type IndexNavigation = { folder?: string; returnTo?: IndexReturn; focusLink?: string };
 
 export function App() {
   const [auth, setAuth] = createSignal<AuthStep>("starting");
@@ -135,6 +137,7 @@ export function App() {
   const [indexView, setIndexView] = createSignal<IndexView>({ kind: "checking" });
   const [indexChats, setIndexChats] = createSignal<ReadonlySet<string>>(new Set());
   const [indexConversation, setIndexConversation] = createSignal<string>();
+  const [indexReturn, setIndexReturn] = createSignal<IndexReturn>();
   const [indexBusy, setIndexBusy] = createSignal<string>();
   const [indexPending, setIndexPending] = createSignal(0);
   const [indexError, setIndexError] = createSignal("");
@@ -174,6 +177,7 @@ export function App() {
   let chatLoad = 0;
   let linkNavigation = 0;
   let indexRequest = 0;
+  let indexConversationFolder: string | undefined;
   let signInAttempt = 0;
   const removed = new Set<string>();
   const edited = new Map<string, Message>();
@@ -305,6 +309,10 @@ export function App() {
     const membership = personalChats();
     if (!membership || indexChats().has(id)) return;
     return workspaceFor(membership, id) === "Chat" ? "Personal" : "Chat";
+  };
+  const unavailableIndex = () => {
+    const view = indexView();
+    return view.kind === "unavailable" ? view : undefined;
   };
   const draft = () => drafts()[activeId() ?? ""] ?? "";
   const attachment = () => attachments()[activeId() ?? ""];
@@ -546,7 +554,7 @@ export function App() {
     switchFolder(id, false);
   }
 
-  function switchFolder(id: string, remember = true) {
+  function switchFolder(id: string, remember = true, view = workspace()) {
     const changed = folderId() !== id;
     setFolderId(id);
     setFolderPicker(false);
@@ -561,7 +569,7 @@ export function App() {
     }
     telegram?.selectFolder(id);
     void loadMoreChats(id);
-    void refreshIndex(workspace(), id);
+    void refreshIndex(view, id);
   }
 
   async function refreshIndex(view = workspace(), id = folderId()) {
@@ -601,7 +609,7 @@ export function App() {
     }
   }
 
-  async function prepareIndex(action: "create" | "retry" | { replace: string }) {
+  async function prepareIndex(action: "create" | "retry" | { replace: string }, openAfter = false) {
     const current = folder();
     const service = indexing;
     if (!current || !service || indexBusy() || workspace() !== "Personal" || auth() !== "ready") return;
@@ -609,8 +617,11 @@ export function App() {
     setIndexBusy(current.id);
     const visible = () => service === indexing && current.id === folderId() && workspace() === "Personal" && auth() === "ready";
     try {
-      await service.setup(current, action);
-      if (visible()) await refreshIndex();
+      const channel = await service.setup(current, action);
+      if (visible()) {
+        await refreshIndex();
+        if (openAfter && channel && visible()) await openFolderIndex(channel);
+      }
       if (service === indexing) void service.drain();
     } catch (error) {
       if (visible()) setIndexView({ kind: "unavailable", channel: service.channel(current.id), error: errorText(error), setup: true });
@@ -636,26 +647,37 @@ export function App() {
         return;
       }
       const chat = await client.chat(channel);
-      if (isCurrent()) await openChat(chat, "pinned");
+      if (isCurrent()) await openChat(chat, "pinned", false, { folder: current.id });
     } catch (error) {
       if (isCurrent()) setIndexView({ kind: "unavailable", channel, error: errorText(error) });
     }
   }
 
-  async function openById(id: string, message: string) {
+  async function openById(id: string, message: string, returnTo?: IndexReturn) {
     const client = telegram;
     const request = ++linkNavigation;
     if (!client) return;
     try {
       const chat = await client.chat(id);
-      if (request !== linkNavigation || client !== telegram) return;
+      if (returnTo) await client.message(id, message);
+      if (request !== linkNavigation || client !== telegram || auth() !== "ready") return;
       const membership = personalChats();
-      if (membership) switchWorkspace(indexChats().has(id) ? "Chat" : workspaceFor(membership, id));
-      await openChat(chat, { message });
+      const indexFolder = indexing?.folderForChannel(id);
+      if (indexFolder && folders().some(({ id }) => id === indexFolder)) {
+        switchWorkspace("Personal");
+        if (folderId() !== indexFolder) switchFolder(indexFolder, true, "Personal");
+      } else if (membership) {
+        switchWorkspace(workspaceFor(membership, id));
+      }
+      if (returnTo) history.pushState(null, "", originalUrl(id, message));
+      await openChat(chat, { message }, false, { folder: indexFolder, returnTo });
     } catch (error) {
       if (request !== linkNavigation || client !== telegram) return;
-      setListError(errorText(error));
-      if (mobileOpen()) setConversationError(errorText(error));
+      if (returnTo) setConversationError("Couldn’t open the original post. Open original to retry.");
+      else {
+        setListError(errorText(error));
+        if (mobileOpen()) setConversationError(errorText(error));
+      }
     }
   }
 
@@ -703,7 +725,7 @@ export function App() {
     });
   }
 
-  async function openChat(chat: Chat, start?: ConversationStart, reload = false) {
+  async function openChat(chat: Chat, start?: ConversationStart, reload = false, navigation?: IndexNavigation) {
     linkNavigation += 1;
     setFolderPicker(false);
     setMobileOpen(true);
@@ -719,7 +741,11 @@ export function App() {
     const previous = currentId;
     const request = ++revision;
     currentId = chat.id;
-    setIndexConversation(indexChats().has(chat.id) ? chat.id : undefined);
+    const showIndex = indexChats().has(chat.id);
+    setIndexConversation(showIndex ? chat.id : undefined);
+    indexConversationFolder = showIndex ? navigation?.folder ?? (chat.id === previous ? indexConversationFolder : undefined) ??
+      indexing?.folderForChannel(chat.id) : undefined;
+    if (navigation || chat.id !== previous) setIndexReturn(navigation?.returnTo);
     setJumped(start === "pinned" ? undefined : start?.message);
     lastTyping = 0;
     removed.clear();
@@ -775,7 +801,10 @@ export function App() {
         if (!post) return;
         const atStart = start === "pinned" || post.offsetHeight > (scrollPane?.clientHeight ?? 0);
         post.scrollIntoView({ block: atStart ? "start" : "center" });
-        if (!findMode()) post.focus({ preventScroll: true });
+        if (!findMode()) {
+          const link = navigation?.focusLink && Array.from(post.querySelectorAll("a")).find((item) => item.href === navigation.focusLink);
+          (link || post).focus({ preventScroll: true });
+        }
       });
       else {
         if (nearBottom) scrollToLatest();
@@ -804,6 +833,8 @@ export function App() {
     linkNavigation += 1;
     setActiveId(undefined);
     setIndexConversation(undefined);
+    setIndexReturn(undefined);
+    indexConversationFolder = undefined;
     setOutsideChat(undefined);
     setFindMode(undefined);
     setJumped(undefined);
@@ -845,12 +876,39 @@ export function App() {
       closeFind();
       return;
     }
+    const returnTo = indexReturn();
+    if (returnTo) {
+      void returnToIndex(returnTo);
+      return;
+    }
     const id = currentId;
+    const fromIndex = Boolean(indexConversation());
     closeConversation();
+    if (fromIndex && originalTarget(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     requestAnimationFrame(() => {
       (document.getElementById(`chat-row-${id}`) ?? (id && indexChats().has(id) ? document.getElementById("folder-index-open") : null)
         ?? folderTrigger)?.focus({ preventScroll: true });
     });
+  }
+
+  async function returnToIndex(origin: IndexReturn) {
+    const client = telegram;
+    const request = ++linkNavigation;
+    if (!client) return;
+    try {
+      const [chat, section] = await Promise.all([client.chat(origin.channel), client.message(origin.channel, origin.section)]);
+      if (request !== linkNavigation || client !== telegram || auth() !== "ready") return;
+      if (!isIndexPost(section)) throw new Error("Index section unavailable.");
+      if (!folders().some(({ id }) => id === origin.folder)) throw new Error("The Personal folder is unavailable.");
+      switchWorkspace("Personal");
+      if (folderId() !== origin.folder) switchFolder(origin.folder, true, "Personal");
+      history.replaceState(null, "", originalUrl(origin.channel, origin.section));
+      await openChat(chat, { message: origin.section }, false, { folder: origin.folder, focusLink: origin.link });
+    } catch {
+      if (request === linkNavigation && client === telegram) {
+        setConversationError("Couldn’t return to this index section. Use Back to index to retry.");
+      }
+    }
   }
 
   async function loadEarlier() {
@@ -924,11 +982,48 @@ export function App() {
     return pieces;
   }
 
-  function navigateMessageLink(event: MouseEvent, value: string) {
+  async function openIndexSection(url: URL, channel: string, folder: string) {
+    const client = telegram;
+    const chat = active();
+    const request = ++linkNavigation;
+    if (!client || chat?.id !== channel) return;
+    try {
+      const ownLink = url.origin === location.origin && url.pathname === location.pathname;
+      const target = ownLink ? originalTarget(url.hash) : await client.resolveMessageLink(url.href);
+      if (request !== linkNavigation || client !== telegram || auth() !== "ready") return;
+      if (target?.chat !== channel) throw new Error("Index section unavailable.");
+      const section = await client.message(channel, target.message);
+      if (request !== linkNavigation || client !== telegram || auth() !== "ready") return;
+      if (!isIndexPost(section)) throw new Error("Index section unavailable.");
+      history.pushState(null, "", originalUrl(channel, target.message));
+      await openChat(chat, { message: target.message }, false, { folder });
+    } catch {
+      if (request === linkNavigation && client === telegram) {
+        setConversationError("Couldn’t open this index section. Select Previous sections to retry.");
+      }
+    }
+  }
+
+  function navigateMessageLink(event: MouseEvent, value: string, source?: Message, label?: string) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const url = new URL(value);
-    if (url.origin !== location.origin || url.pathname !== location.pathname) return;
-    const target = originalTarget(url.hash);
+    const ownLink = url.origin === location.origin && url.pathname === location.pathname;
+    const target = ownLink ? originalTarget(url.hash) : undefined;
+    const channel = indexConversation();
+    const originFolder = indexConversationFolder;
+    if (channel && originFolder && source && isIndexPost(source)) {
+      if (label === "Previous sections" && (ownLink || (url.origin === "https://t.me" &&
+          /^\/(?:c\/\d+|[a-z0-9_]+)\/\d+\/?$/i.test(url.pathname)))) {
+        event.preventDefault();
+        void openIndexSection(url, channel, originFolder);
+        return;
+      }
+      if (label === "Open original" && target && target.chat !== channel) {
+        event.preventDefault();
+        void openById(target.chat, target.message, { channel, folder: originFolder, section: source.id, link: url.href });
+        return;
+      }
+    }
     if (!target) return;
     event.preventDefault();
     if (url.hash !== location.hash) history.pushState(null, "", url.hash);
@@ -1213,16 +1308,17 @@ export function App() {
                         if (indexBusy()) return;
                         if (view.kind === "ready") void openFolderIndex(view.channel);
                         if (view.kind === "missing") void prepareIndex("create");
-                        if (view.kind === "unavailable") void prepareIndex("retry");
+                        if (view.kind === "unavailable") void prepareIndex("retry", Boolean(view.channel && !view.setup));
                       }}>
                       <span class="icon icon--index" aria-hidden="true" />
                       <span>{indexBusy() === folderId() ? "Preparing index channel…" :
                         indexView().kind === "ready" ? "Open folder index" :
                         indexView().kind === "missing" ? "Create index channel" :
-                        indexView().kind === "unavailable" ? "Retry index setup" : "Checking for a folder index…"}</span>
+                        unavailableIndex() ? (unavailableIndex()?.setup || !unavailableIndex()?.channel ?
+                          "Retry index setup" : "Retry opening index") : "Checking for a folder index…"}</span>
                     </button>
                     <Show when={indexBusy() === folderId()}><span class="sr-only" role="status">Preparing index channel…</span></Show>
-                    <Show when={(() => { const view = indexView(); return view.kind === "unavailable" ? view : undefined; })()}>
+                    <Show when={unavailableIndex()}>
                       {(problem) => <>
                         <p class="error-text" role="alert">{problem().setup ? "Couldn’t prepare this folder’s index." :
                           "This folder’s index is unavailable."} {problem().error}</p>
@@ -1319,7 +1415,9 @@ export function App() {
             }>
               {(chat) => <>
                 <header class="conversation-heading">
-                  <button class="mobile-back" type="button" aria-label={findMode() ? "Back to conversation" : "Back to chats"}
+                  <button class={{ "mobile-back": true, "index-back": Boolean(indexReturn() || indexConversation()) }}
+                    type="button" aria-label={findMode() ? "Back to conversation" : indexReturn() ? "Back to index" : "Back to chats"}
+                    title={indexReturn() && !findMode() ? "Back to index" : undefined}
                     onClick={backFromConversation}>
                     <span class="icon icon--back" aria-hidden="true" />
                   </button>
@@ -1413,7 +1511,7 @@ export function App() {
                                   <Show when={!photo() && message().text}>
                                     <p><For each={messageSegments(message())}>
                                       {(piece) => piece.url ? <a href={piece.url} target="_blank" rel="noopener noreferrer"
-                                        onClick={(event) => navigateMessageLink(event, piece.url!)}>{piece.text}</a> : piece.text}
+                                        onClick={(event) => navigateMessageLink(event, piece.url!, message(), piece.text)}>{piece.text}</a> : piece.text}
                                     </For></p>
                                   </Show>
                                   <Show when={message().linkPreview}>

@@ -785,6 +785,7 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
       "@type": "searchChatsOnServer", query, type_filter: { "@type": "searchChatTypeFilterChannel" }, limit: 100,
     })));
     let match: string | undefined;
+    let unavailable: unknown;
     for (const id of new Set(results.flatMap(({ chat_ids }) => chat_ids))) {
       const chat = await this.send<TdChat>({ "@type": "getChat", chat_id: id });
       if (!chat.type.is_channel || !chat.type.supergroup_id) continue;
@@ -796,10 +797,14 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
         "@type": "getSupergroupFullInfo", supergroup_id: chat.type.supergroup_id,
       });
       if (!matchesDescription(info.description)) continue;
-      this.checkPrivateIndexChannel(group);
+      try { this.checkPrivateIndexChannel(group); } catch (error) {
+        unavailable = error;
+        continue;
+      }
       if (match) throw new Error("More than one index matches this folder.");
       match = String(id);
     }
+    if (!match && unavailable) throw unavailable;
     return match;
   }
 
@@ -836,6 +841,16 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
       });
       return result.link;
     } catch { return undefined; }
+  }
+
+  async resolveMessageLink(url: string) {
+    const result = await this.send<TdObject & { chat_id: number; message?: TdMessage }>({
+      "@type": "getMessageLinkInfo", url,
+    });
+    const message = result.message?.id;
+    if (!Number.isSafeInteger(result.chat_id) || !result.chat_id || !message || !Number.isSafeInteger(message) ||
+        message < 1 || result.message?.chat_id !== result.chat_id) return;
+    return { chat: String(result.chat_id), message: String(message) };
   }
 
   async textLimit() {

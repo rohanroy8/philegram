@@ -206,6 +206,31 @@ describe("FolderIndex", () => {
     assert.deepEqual(created, []);
   });
 
+  it("serializes concurrent creation when Web Locks are unavailable", async () => {
+    const { client, created } = createFakeTelegram();
+    const folder = { id: "7", name: "Work" };
+    const first = new FolderIndex(client, "user1", () => {});
+    const second = new FolderIndex(client, "user1", () => {});
+    assert.deepEqual(await Promise.all([first.setup(folder), second.setup(folder)]), ["-100999", "-100999"]);
+    assert.deepEqual(created, ["-100999"]);
+  });
+
+  it("rediscovers a created channel when its original creation response was lost", async () => {
+    const { client, created } = createFakeTelegram();
+    const folder = { id: "7", name: "Work" };
+    const create = client.indexChannel;
+    client.indexChannel = async (title, description) => {
+      await create(title, description);
+      throw new Error("Connection lost");
+    };
+    const first = new FolderIndex(client, "user1", () => {});
+    await assert.rejects(first.setup(folder), /Connection lost/);
+    assert.equal(first.channel("7"), undefined);
+    const fresh = new FolderIndex(client, "user1", () => {});
+    assert.equal(await fresh.setup(folder, "retry"), "-100999");
+    assert.deepEqual(created, ["-100999"]);
+  });
+
   it("resumes a partially initialized replacement after reload without rerouting queued work", async () => {
     const { client, unavailable, created, getPinned } = createFakeTelegram();
     const folder = { id: "7", name: "Work" };
@@ -221,6 +246,7 @@ describe("FolderIndex", () => {
     assert.equal(first.channel(folder.id), old);
     assert.equal(created.length, 2);
     const fresh = new FolderIndex(client, "user1", () => {});
+    assert.ok(fresh.channels().has(created[1]));
     client.pinIndex = pinIndex;
     const replacement = (await fresh.setup(folder, "retry"))!;
     assert.equal(replacement, created[1]);
@@ -311,6 +337,9 @@ describe("FolderIndex", () => {
     const pinned = fake.getPinned();
     assert.ok(pinned);
     assert.match(pinned.text, /^Philegram index\nPrevious sections\n\n/);
+    const previous = pinned.links?.find((link) => pinned.text.slice(link.offset, link.offset + link.length) === "Previous sections");
+    assert.ok(previous);
+    assert.equal(originalTarget(new URL(previous.url).hash)?.chat, "-100999");
     assert.match(pinned.text, /Item 13/);
     assert.ok(fake.sent.some((m) => m.text.startsWith("Philegram index · Section")));
   });

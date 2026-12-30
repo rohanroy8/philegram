@@ -411,9 +411,6 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 }
 .folder-options button:focus-visible { outline-offset: -2px; }
 .folder-options button:hover, .folder-options button[aria-current="true"] { background: var(--raised); }
-.folder-option-action { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
-.folder-option-action button { color: var(--accent-text); font-weight: 650; }
-.folder-option-action button:disabled { color: var(--muted); }
 
 .search {
   display: flex;
@@ -457,7 +454,6 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
   background: var(--raised);
   border-color: #40495b;
 }
-.chat-row--index { border-color: #35425e; margin-bottom: 5px; }
 
 .chat-row-main {
   display: grid;
@@ -491,7 +487,6 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 .avatar--gold { background: #eee7cb; color: #66521b; }
 .avatar--lilac { background: #eae1ee; color: #654877; }
 .avatar--blue { background: #dfebef; color: #365a69; }
-.avatar--index { background: #a8bbff; color: #283961; }
 .avatar, .avatar-photo, .rail-account { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .avatar-photo { display: grid; place-items: center; width: 100%; height: 100%; border-radius: inherit; overflow: hidden; }
 .avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -584,6 +579,7 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 }
 .pane-button:hover, .mobile-back:hover { background: var(--raised); }
 .mobile-back { display: none; }
+.mobile-back.index-back { display: inline-flex; flex: 0 0 auto; min-width: 44px; min-height: 44px; justify-content: center; }
 
 .conversation-empty { grid-row: 1 / -1; margin: auto; padding: 24px; text-align: center; }
 .empty-symbol { width: 46px; height: 46px; margin: 0 auto 14px; }

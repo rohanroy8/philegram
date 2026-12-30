@@ -71,8 +71,14 @@ function parts(message: Message) {
   };
 }
 
+const localLocks = new Map<string, Promise<unknown>>();
+
 function destinationLock<T>(key: string, action: () => Promise<T>) {
-  return navigator.locks ? navigator.locks.request(key, action) : action();
+  if (navigator.locks) return navigator.locks.request(key, action);
+  const previous = localLocks.get(key) ?? Promise.resolve();
+  const next = previous.then(action, action);
+  localLocks.set(key, next);
+  return next.finally(() => { if (localLocks.get(key) === next) localLocks.delete(key); });
 }
 
 function isIndexRoot(message: Message) {
@@ -122,10 +128,21 @@ export class FolderIndex {
     const channels = new Set(this.recognized);
     for (const key of storageKeys()) {
       if (!key.startsWith(this.folderPrefix)) continue;
-      const value = readStorage(key);
+      let value = readStorage(key);
+      if (value && key.endsWith(".setup")) {
+        try { value = (JSON.parse(value) as IndexSetup).channel ?? null; } catch { continue; }
+      }
       if (value && /^-?\d+$/.test(value)) channels.add(value);
     }
     return channels;
+  }
+
+  folderForChannel(channel: string) {
+    for (const key of storageKeys()) {
+      if (key.startsWith(this.folderPrefix) && readStorage(key) === channel) {
+        return key.slice(this.folderPrefix.length).split(".", 1)[0];
+      }
+    }
   }
 
   private assertActive() {
@@ -169,9 +186,7 @@ export class FolderIndex {
       }
       const previous = typeof action === "object" ? action.replace : undefined;
       if (previous && previous !== saved) throw new Error("The folder index changed. Check the current index and retry.");
-      if (attempt?.previous) {
-        if (attempt.previous !== saved) throw new Error("The folder index changed while setup was pending.");
-      }
+      if (attempt?.previous && attempt.previous !== saved) throw new Error("The folder index changed while setup was pending.");
 
       const title = `${folder.name} · Index`;
       let channel = attempt?.channel;
@@ -333,7 +348,7 @@ export class FolderIndex {
     const page = recent.find((message) => message.outgoing && message.text === archive.text &&
       archive.links.every((link) => message.links?.some((candidate) => candidate.offset === link.offset && candidate.url === link.url))) ??
       await this.client.sendIndexText(job.destination, archive.text, archive.links);
-    const parent = await this.client.messageLink(job.destination, page.id) ?? originalUrl(job.destination, page.id);
+    const parent = originalUrl(job.destination, page.id);
     const next = linkedText(indexTitle, parent, entryText, entryLinks);
     this.assertActive();
     await this.client.editIndexText(job.destination, root.id, next.text, next.links);
