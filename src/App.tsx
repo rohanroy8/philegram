@@ -12,6 +12,7 @@ import { AccountMenu, readPreferences, type AccountPage } from "./AccountMenu";
 import { Avatar, InlineImage, PhotoMessage } from "./InlineImage";
 import { ChatDetails } from "./ChatDetails";
 import { ChatFind, fileKinds, fileSize } from "./ChatFind";
+import { moveWorkspaceChat, readPersonalChats, workspaceFor, workspaces, workspaceStorageKey, type Workspace } from "./workspaces";
 
 const avatarColors = ["sage", "clay", "gold", "lilac", "blue"];
 const detailsBreakpoint = "(min-width: 1000px)";
@@ -125,6 +126,12 @@ export function App() {
   const [listError, setListError] = createSignal("");
   const [chatLoadError, setChatLoadError] = createSignal("");
   const [folders, setFolders] = createSignal<Folder[]>([]);
+  const [workspace, setWorkspace] = createSignal<Workspace>("Chat");
+  const [personalChats, setPersonalChats] = createSignal<ReadonlySet<string>>();
+  const [workspaceLoadError, setWorkspaceLoadError] = createSignal(false);
+  const [movePending, setMovePending] = createSignal(false);
+  const [moveError, setMoveError] = createSignal<string>();
+  const [workspaceStatus, setWorkspaceStatus] = createSignal("");
   const [folderId, setFolderId] = createSignal(allChats);
   const [folderPicker, setFolderPicker] = createSignal(false);
   const [indexChannel, setIndexChannel] = createSignal<string>();
@@ -136,6 +143,7 @@ export function App() {
   const [outsideChat, setOutsideChat] = createSignal<Chat>();
   const [wideWorkspace, setWideWorkspace] = createSignal(false);
   const [detailsOpen, setDetailsOpen] = createSignal(true);
+  const [compactDetails, setCompactDetails] = createSignal(false);
   const [findMode, setFindMode] = createSignal<"Search" | "Files">();
   const [jumped, setJumped] = createSignal<string>();
   const [attachments, setAttachments] = createSignal<Record<string, DraftFile>>({});
@@ -214,7 +222,10 @@ export function App() {
 
   onSettled(() => {
     const wide = window.matchMedia(detailsBreakpoint);
-    const updateWorkspaceWidth = () => setWideWorkspace(wide.matches);
+    const updateWorkspaceWidth = () => {
+      setWideWorkspace(wide.matches);
+      if (wide.matches) setCompactDetails(false);
+    };
     updateWorkspaceWidth();
     wide.addEventListener("change", updateWorkspaceWidth);
     function focusSearch(event: KeyboardEvent) {
@@ -229,6 +240,12 @@ export function App() {
     }
     visibility = new IntersectionObserver(recordVisible, { threshold: [0.5, 1] });
     function handleHash() { void followHash(); }
+    function handleStorage(event: StorageEvent) {
+      if (auth() !== "ready" || !accountId || (event.key !== null && event.key !== workspaceStorageKey(accountId))) return;
+      loadWorkspaces();
+      const id = activeId();
+      if (id && !belongsToWorkspace(id)) closeConversation();
+    }
     function handleOnline() {
       setOffline(false);
       syncConnectionNotice(connection(), false);
@@ -244,6 +261,7 @@ export function App() {
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    window.addEventListener("storage", handleStorage);
     document.addEventListener("keydown", focusSearch);
     document.addEventListener("pointerdown", dismissPicker);
     document.addEventListener("visibilitychange", refreshVisibility);
@@ -258,6 +276,7 @@ export function App() {
       window.removeEventListener("hashchange", handleHash);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("storage", handleStorage);
       if (connectionTimer !== undefined) window.clearTimeout(connectionTimer);
       visibility?.disconnect();
       document.removeEventListener("keydown", focusSearch);
@@ -276,20 +295,36 @@ export function App() {
       preview: "", timestamp: 0, unread: 0, writable: false,
     });
   });
+  const indexChats = createMemo(() => new Set([
+    indexChannel(), ...folders().map(({ id }) => indexing?.channel(id)),
+  ].filter((id): id is string => id !== undefined)));
+  const belongsToWorkspace = (id: string) => {
+    const membership = personalChats();
+    return Boolean(membership && (indexChats().has(id) ? workspace() === "Chat" : workspaceFor(membership, id) === workspace()));
+  };
+  const workspaceChats = createMemo(() => {
+    const index = indexChat();
+    const rows = chats().filter((chat) => chat.id !== index?.id && belongsToWorkspace(chat.id));
+    return index && belongsToWorkspace(index.id) ? [index, ...rows] : rows;
+  });
   const matchingChats = createMemo(() => {
     const query = search().trim().toLocaleLowerCase();
-    const index = indexChat();
-    const matches = (chat: Chat) => !query || chat.title.toLocaleLowerCase().includes(query);
-    const rows = chats().filter((chat) => chat.id !== index?.id && matches(chat));
-    return index && matches(index) ? [index, ...rows] : rows;
+    return workspaceChats().filter((chat) => !query || chat.title.toLocaleLowerCase().includes(query));
   });
+  const workspaceHasMoreChats = () => moreChats() && (workspace() === "Chat" || Boolean(personalChats()?.size));
   const active = createMemo(() => {
     const id = activeId();
     if (!id) return;
     const index = indexChat();
     return index?.id === id ? index : chats().find((chat) => chat.id === id) ?? outsideChat();
   });
-  const detailsChat = () => wideWorkspace() && detailsOpen() ? activeId() : undefined;
+  const detailsChat = () => (wideWorkspace() ? detailsOpen() : compactDetails()) ? activeId() : undefined;
+  const detailsOverlay = () => !wideWorkspace() && Boolean(detailsChat());
+  const moveDestination = (id: string) => {
+    const membership = personalChats();
+    if (!membership || indexChats().has(id)) return;
+    return workspaceFor(membership, id) === "Chat" ? "Personal" : "Chat";
+  };
   const currentSetupError = () => {
     const error = indexSetupError();
     return error?.id === folderId() ? error : undefined;
@@ -315,6 +350,68 @@ export function App() {
     setAuthError(text);
   }
 
+  function resetWorkspaces() {
+    setPersonalChats(undefined);
+    setWorkspace("Chat");
+    setWorkspaceLoadError(false);
+    setMovePending(false);
+    setMoveError(undefined);
+    setWorkspaceStatus("");
+  }
+
+  function loadWorkspaces() {
+    if (!accountId) return;
+    try {
+      setPersonalChats(readPersonalChats(localStorage, accountId));
+      setWorkspaceLoadError(false);
+    } catch {
+      setPersonalChats(undefined);
+      setWorkspaceLoadError(true);
+    }
+  }
+
+  function switchWorkspace(next: Workspace) {
+    if (!personalChats() || workspace() === next) return;
+    closeConversation();
+    setFolderPicker(false);
+    setSearch("");
+    setWorkspaceStatus("");
+    setWorkspace(next);
+  }
+
+  async function moveChat(id: string) {
+    const destination = moveDestination(id);
+    const account = accountId;
+    const client = telegram;
+    if (!destination || !account || !client || movePending() || activeId() !== id) return;
+    const source = workspace();
+    const position = Math.max(0, matchingChats().findIndex((chat) => chat.id === id));
+    const isCurrentAccount = () => telegram === client && accountId === account && auth() === "ready";
+    const write = () => isCurrentAccount() ? moveWorkspaceChat(localStorage, account, id, destination) : undefined;
+    setMovePending(true);
+    setMoveError(undefined);
+    setWorkspaceStatus("");
+    try {
+      const assignments = navigator.locks ? await navigator.locks.request(workspaceStorageKey(account), write) : write();
+      if (!assignments || !isCurrentAccount()) return;
+      setPersonalChats(assignments);
+      setWorkspaceStatus(`Moved to ${destination}.`);
+      if (activeId() !== id || workspace() !== source) return;
+      closeConversation();
+      requestAnimationFrame(() => {
+        if (!isCurrentAccount() || activeId() || workspace() !== source) return;
+        const rows = matchingChats();
+        const row = rows[Math.min(position, rows.length - 1)];
+        const next = row ? document.getElementById(`chat-row-${row.id}`) : null;
+        (next ?? document.getElementById(`workspace-${source}`))?.focus();
+      });
+    } catch {
+      if (isCurrentAccount() && activeId() === id) setMoveError(id);
+    } finally {
+      if (isCurrentAccount()) setMovePending(false);
+    }
+  }
+
   async function startTelegram() {
     const attempt = ++signInAttempt;
     telegram?.close();
@@ -322,6 +419,7 @@ export function App() {
     clearTimeout(startupTimer);
     closeConversation();
     accountId = "";
+    resetWorkspaces();
     setAccount({ id: "", name: "" });
     setAccountPage(undefined);
     setChats([]);
@@ -373,13 +471,23 @@ export function App() {
               void indexing?.drain();
             });
           }
+          if (step === "starting" || step === "closed") {
+            closeConversation();
+            resetWorkspaces();
+          }
           if (step === "closed") indexing?.stop();
         },
         account: (profile) => {
           const id = profile.id;
           setAccount(profile);
-          if (accountId === id) return;
+          if (accountId === id) {
+            if (!personalChats() && !workspaceLoadError()) loadWorkspaces();
+            return;
+          }
+          closeConversation();
+          resetWorkspaces();
           accountId = id;
+          loadWorkspaces();
           setPreferences(readPreferences(id));
           indexing?.stop();
           const client = telegram;
@@ -531,6 +639,8 @@ export function App() {
     try {
       const chat = await client.chat(id);
       if (request !== linkNavigation || client !== telegram) return;
+      const membership = personalChats();
+      if (membership) switchWorkspace(indexChats().has(id) ? "Chat" : workspaceFor(membership, id));
       await openChat(chat, { message });
     } catch (error) {
       if (request !== linkNavigation || client !== telegram) return;
@@ -683,6 +793,8 @@ export function App() {
     setFindMode(undefined);
     setJumped(undefined);
     setMobileOpen(false);
+    setCompactDetails(false);
+    setMoveError(undefined);
     if (previous) void telegram?.closeChat(previous).catch(() => {});
   }
 
@@ -697,8 +809,20 @@ export function App() {
   }
 
   function closeDetails() {
-    setDetailsOpen(false);
-    document.getElementById("tool-details")?.focus({ preventScroll: true });
+    if (wideWorkspace()) setDetailsOpen(false);
+    else setCompactDetails(false);
+    requestAnimationFrame(() => document.getElementById("tool-details")?.focus({ preventScroll: true }));
+  }
+
+  function toggleDetails() {
+    if (detailsChat()) {
+      closeDetails();
+    } else if (wideWorkspace()) {
+      setDetailsOpen(true);
+    } else {
+      setCompactDetails(true);
+      requestAnimationFrame(() => document.getElementById("close-chat-details")?.focus({ preventScroll: true }));
+    }
   }
 
   function backFromConversation() {
@@ -920,18 +1044,23 @@ export function App() {
   }
 
   return (
-    <div class={{ shell: true, "shell--workspace": auth() === "ready", "shell--chat": auth() === "ready" && mobileOpen() }}>
+    <div class={{ shell: true, "shell--workspace": auth() === "ready" }}>
       <Show when={auth() === "ready"}><header class="topbar" inert={!!accountPage()}>
         <div class="brand">
-          <Show when={auth() === "ready"} fallback={<span class="brand-mark" aria-hidden="true"><i /><i /><i /></span>}>
-            <button class="brand-mark" type="button" aria-label="Open menu" onClick={() => setAccountPage("Menu")}>
-              <i /><i /><i />
-            </button>
-          </Show>
+          <button class="brand-mark" type="button" aria-label="Open menu" onClick={() => setAccountPage("Menu")}>
+            <i /><i /><i />
+          </button>
           <span>Philegram</span>
         </div>
-      </header>
-</Show>
+        <div class="workspace-switch" role="group" aria-label="Workspace">
+          <For each={workspaces}>{(option) => <button id={`workspace-${option}`} type="button"
+            aria-pressed={workspace() === option ? "true" : "false"} disabled={!personalChats()}
+            onClick={(event) => {
+              switchWorkspace(option);
+              event.currentTarget.focus({ preventScroll: true });
+            }}>{option}</button>}</For>
+        </div>
+      </header></Show>
       <Show when={auth() === "ready"} fallback={
         <div class="signin-wrap"><main class="signin">
           <div class="signin-head"><h1>{configured ? "Welcome back" : "Set up Telegram"}</h1><Show when={authField()}>{(field) => <p class="signin-subtitle">{field().subtitle}</p>}</Show></div>
@@ -987,7 +1116,8 @@ export function App() {
           </div>
         </main><p class="signin-note">Your Telegram session stays stored locally in this browser.</p></div>
       }>
-        <main class={{ workspace: true, "workspace--conversation": mobileOpen(), "workspace--details": Boolean(detailsChat()) }}>
+        <main class={{ workspace: true, "workspace--conversation": mobileOpen(), "workspace--details": wideWorkspace() && Boolean(detailsChat()) }}>
+          <p class="sr-only" role="status">{workspaceStatus()}</p>
           <Show when={connectionNotice()}>
             {(label) => (
               <div class="workspace-connection" role="status" aria-live="polite">
@@ -1002,7 +1132,7 @@ export function App() {
               close={() => setAccountPage(undefined)}
               signOut={() => { setAccountPage(undefined); void signOut(); }} />}
           </Show>
-          <aside inert={!!accountPage()} class="workspace-rail" aria-label="Workspace navigation">
+          <aside inert={!!accountPage() || detailsOverlay()} class="workspace-rail" aria-label="Workspace navigation">
             <div class="rail-brand">
               <button type="button" class="brand-mark" aria-label="Open menu" title="Menu"
                 onClick={() => setAccountPage("Menu")}><i /><i /><i /></button>
@@ -1022,7 +1152,7 @@ export function App() {
               <i data-state={connection()} aria-hidden="true" />
             </button>
           </aside>
-          <aside inert={!!accountPage()} class="sidebar" aria-label="Chats">
+          <aside inert={!!accountPage() || detailsOverlay()} class="sidebar" aria-label={`${workspace()} chats`}>
             <header class="sidebar-heading">
               <div class="folder-switcher" ref={(element) => { folderSwitcher = element; }}
                 onFocusOut={(event) => {
@@ -1051,7 +1181,7 @@ export function App() {
                           folderTrigger?.focus();
                         }}>{item().name}</button></li>}
                     </For>
-                    <Show when={folder() && !indexChannel()}>
+                    <Show when={workspace() === "Chat" && folder() && !indexChannel()}>
                       <li class="folder-option-action">
                         <button type="button" disabled={Boolean(indexBusy())} onClick={() => {
                           setFolderPicker(false);
@@ -1079,22 +1209,45 @@ export function App() {
                     open={() => { void openChat(chat(), indexChannel() === chat().id ? "pinned" : undefined); }} />}
                 </For>
               </ul>
-              <Show when={!matchingChats().length && !loadingChats() && !chatLoadError()}>
-                <p class="list-empty" role="status">{search().trim() ? "No chats match." :
-                  folder() ? "No chats in this folder." : "No chats yet."}</p>
+              <Show when={workspaceLoadError()}>
+                <p class="list-empty error-text" role="alert">Couldn’t load your workspaces.</p>
+                <button class="text-action list-action" type="button" onClick={() => {
+                  loadWorkspaces();
+                  if (personalChats()) requestAnimationFrame(() => document.getElementById(`workspace-${workspace()}`)?.focus());
+                }}>Reload workspaces</button>
               </Show>
-              <Show when={loadingChats()}><p class="list-empty" role="status">Loading chats…</p></Show>
-              <Show when={chatLoadError()}>
-                <p class="list-empty error-text" role="alert">{chatLoadError()}</p>
+              <Show when={!workspaceLoadError() && (!personalChats() || loadingChats())}>
+                <p class="list-empty" role="status">Loading chats…</p>
               </Show>
-              <Show when={!loadingChats() && (moreChats() || chatLoadError())}>
+              <Show when={personalChats() && !matchingChats().length && !loadingChats() && !workspaceHasMoreChats() && !chatLoadError()}>
+                <div class="workspace-empty" role="status">
+                  <Show when={!search().trim()} fallback={<h2>No matching chats</h2>}>
+                    <Show when={workspace() === "Personal"} fallback={<>
+                      <h2>No chats in this view</h2>
+                      <p>Switch to Personal or choose another folder.</p>
+                    </>}>
+                      <Show when={personalChats()?.size && folderId() !== allChats} fallback={<>
+                        <h2>No personal chats yet</h2>
+                        <p>Open a chat in Chat, then choose Move to Personal in Chat details.</p>
+                      </>}>
+                        <h2>No personal chats in this folder</h2>
+                        <p>Choose All Chats to see your other personal chats.</p>
+                      </Show>
+                    </Show>
+                  </Show>
+                </div>
+              </Show>
+              <Show when={personalChats() && chatLoadError()}>
+                <p class="list-empty error-text" role="alert">Couldn’t load chats.</p>
+              </Show>
+              <Show when={personalChats() && !loadingChats() && (workspaceHasMoreChats() || chatLoadError())}>
                 <button class="text-action list-action" type="button" onClick={() => { void loadMoreChats(); }}>
                   {chatLoadError() ? "Retry loading chats" : "Load more chats"}
                 </button>
               </Show>
               <Show when={listError()}><p class="list-empty error-text" role="alert">{listError()}</p></Show>
             </div>
-            <Show when={indexBusy() === folderId() || indexPending() || indexError() || currentSetupError()}>
+            <Show when={workspace() === "Chat" && (indexBusy() === folderId() || indexPending() || indexError() || currentSetupError())}>
               <div class="sidebar-foot" aria-label="Index status">
                 <Show when={indexBusy() === folderId()}>
                   <p role="status">Preparing index channel…</p>
@@ -1119,7 +1272,7 @@ export function App() {
             </Show>
           </aside>
 
-          <section class="conversation" aria-label="Conversation" onKeyDown={(event) => {
+          <section class="conversation" aria-label="Conversation" inert={detailsOverlay()} onKeyDown={(event) => {
             if (event.key === "Escape" && findMode()) {
               event.preventDefault();
               closeFind();
@@ -1152,13 +1305,10 @@ export function App() {
                       onClick={() => findMode() === "Files" ? closeFind() : setFindMode("Files")}>
                       <span class="icon icon--file" aria-hidden="true" />Files
                     </button>
-                    <Show when={wideWorkspace()}>
-                      <button id="tool-details" class="icon-button" type="button" aria-label="Chat details"
-                        title="Chat details" aria-expanded={detailsOpen() ? "true" : "false"}
-                        onClick={() => setDetailsOpen((open) => !open)}>
-                        <span class="icon icon--panel" aria-hidden="true" />
-                      </button>
-                    </Show>
+                    <button id="tool-details" class="icon-button" type="button" aria-label="Chat details"
+                      title="Chat details" aria-expanded={detailsChat() ? "true" : "false"} onClick={toggleDetails}>
+                      <span class="icon icon--panel" aria-hidden="true" />
+                    </button>
                   </div>
                 </header>
 
@@ -1346,8 +1496,11 @@ export function App() {
             </Show>
           </section>
           <Show when={detailsChat()} keyed>
-            {(id) => <ChatDetails inlineImages={preferences().inlineImages} chatId={id} client={telegram!} close={closeDetails} files={() => setFindMode("Files")}
+            {(id) => <ChatDetails inlineImages={preferences().inlineImages} chatId={id} client={telegram!} close={closeDetails}
+              inactive={Boolean(accountPage())} moveDestination={moveDestination(id)} movePending={movePending()} moveFailed={moveError() === id}
+              move={() => { void moveChat(id); }} files={() => { setCompactDetails(false); setFindMode("Files"); }}
               open={(message) => {
+                setCompactDetails(false);
                 const chat = active();
                 if (chat) void openChat(chat, { message });
               }} />}

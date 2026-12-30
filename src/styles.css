@@ -72,17 +72,21 @@ h1, h2, h3, p { margin: 0; }
   color: var(--ink);
 }
 
-.shell--workspace .topbar { display: none; }
 .topbar {
-  min-height: 81px;
   display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
+  min-height: 56px;
+  padding: 4px 16px;
+  background: var(--rail);
+  border-bottom: 1px solid var(--line);
 }
 
 .brand {
-  display: flex;
+  display: none;
   align-items: center;
   gap: 11px;
   font-size: 21px;
@@ -109,6 +113,36 @@ h1, h2, h3, p { margin: 0; }
 .brand-mark i:nth-child(3) { width: 7px; }
 .shell--workspace .brand-mark { background: #2b3656; }
 .shell--workspace .brand-mark i { background: var(--accent-text); }
+
+.workspace-switch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 100%;
+  margin-inline-start: auto;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--raised);
+}
+.workspace-switch button, .workspace-move button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.workspace-switch button { background: transparent; }
+.workspace-switch button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.workspace-switch button[aria-pressed="false"]:hover:enabled { background: var(--surface); }
+.workspace-switch button:disabled { opacity: .65; }
+.workspace-empty { padding: 24px; overflow-wrap: anywhere; }
+.workspace-empty h2 { font-size: 1.25rem; font-weight: 600; line-height: 1.2; }
+.workspace-empty p { margin-top: 8px; color: var(--muted); font-size: 1rem; line-height: 1.5; }
 
 .workspace {
   position: relative;
@@ -680,9 +714,7 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 
 @media (max-width: 720px) {
   .shell:not(.shell--workspace) { padding: 16px; }
-  .topbar { min-height: 61px; }
-  .shell--workspace .topbar { display: flex; min-height: 57px; padding-inline: 15px; background: var(--rail); }
-  .shell--chat .topbar { display: none; }
+  .topbar .brand { display: flex; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .workspace-rail { display: none; }
   .sidebar { border-right: 0; }
@@ -846,8 +878,8 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 
 @media (max-width: 410px) {
   .shell--workspace .brand { gap: 6px; font-size: 17px; }
-  .shell--workspace .topbar { padding-inline: 10px; gap: 6px; }
-  .conversation-actions .icon { display: none; }
+  .shell--workspace .topbar { padding-inline: 8px; }
+  .conversation-actions .pane-button .icon { display: none; }
   .conversation-heading { gap: 8px; }
   .conversation-name h2 { font-size: 16px; }
   .conversation-actions .pane-button { padding-inline: 8px; }
@@ -857,6 +889,7 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 @media (max-width: 340px) {
   .conversation-heading { padding-inline: 7px; gap: 5px; }
   .conversation-actions .pane-button { padding-inline: 6px; }
+  .topbar .brand > span { display: none; }
 }
 
 .conversation-actions, .composer-line, .attachment-draft { display: flex; align-items: center; gap: 8px; }
@@ -937,6 +970,22 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
   border-left: 1px solid #343840;
   background: var(--rail);
 }
+@media (width < 1000px) {
+  .chat-details {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(100%, 360px);
+    z-index: 2;
+  }
+}
+@media (max-width: 720px) {
+  .chat-details { width: 100%; }
+}
+.workspace-move { margin-bottom: 16px; }
+.workspace-move button { width: 100%; padding-inline: 16px; background: var(--surface); }
+.workspace-move button:hover, .workspace-move button[aria-disabled="true"] { background: var(--raised); }
+.workspace-move button[aria-disabled="true"] { cursor: wait; }
+.workspace-move .error-text { margin-top: 8px; color: #ffaaa3; }
 .details-heading, .details-section-heading {
   display: flex;
   align-items: center;

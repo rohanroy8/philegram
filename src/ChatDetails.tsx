@@ -3,11 +3,17 @@ import { fileSize } from "./ChatFind";
 import { InlineImage } from "./InlineImage";
 import type { Message } from "./inbox";
 import type { Telegram } from "./telegram";
+import type { Workspace } from "./workspaces";
 
 export function ChatDetails(props: {
   inlineImages: boolean;
   chatId: string;
   client: Telegram;
+  inactive: boolean;
+  moveDestination?: Workspace;
+  movePending: boolean;
+  moveFailed: boolean;
+  move(): void;
   close(): void;
   files(): void;
   open(message: string): void;
@@ -40,15 +46,23 @@ export function ChatDetails(props: {
     setLoading(false);
   }
 
-  return <aside class="chat-details" aria-labelledby="chat-details-title"
+  return <aside class="chat-details" aria-labelledby="chat-details-title" inert={props.inactive}
     onKeyDown={(event) => { if (event.key === "Escape") props.close(); }}>
     <header class="details-heading">
       <h2 id="chat-details-title">Chat details</h2>
-      <button class="icon-button" type="button" aria-label="Close chat details" onClick={props.close}>
+      <button id="close-chat-details" class="icon-button" type="button" aria-label="Close chat details" onClick={props.close}>
         <span class="icon icon--close" aria-hidden="true" />
       </button>
     </header>
     <div class="details-scroll">
+      <Show when={props.moveDestination}>
+        {(destination) => <div class="workspace-move">
+          <button type="button" aria-disabled={props.movePending ? "true" : "false"} onClick={props.move}>Move to {destination()}</button>
+          <Show when={props.moveFailed}>
+            <p class="error-text" role="alert">Couldn’t move this chat. Try again.</p>
+          </Show>
+        </div>}
+      </Show>
       <section class="details-section">
         <div class="details-section-heading">
           <h3>Photos and videos</h3>
