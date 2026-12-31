@@ -1,17 +1,17 @@
-import { t } from "./i18n";
+import { isolateText, t } from "./i18n";
 import { createSignal, For, Show } from "solid-js";
 import type { FolderDestination } from "./workspaces";
 import type { SyncConflict, SyncView } from "./workspace-sync";
 
 const messages = {
-  local: "Folders are saved on this device.",
-  confirm: "Confirm with Telegram to resume syncing folders.",
-  waiting: "Waiting to sync. Your changes are saved here.",
-  syncing: "Syncing folders…",
-  synced: "Folders are synced.",
-  error: "Couldn’t sync folders.",
-  mismatch: "This Telegram account doesn’t match the one signed in to Philegram.",
-};
+  local: "foldersAreSavedOnThisDevice",
+  confirm: "confirmWithTelegramToResumeSyncingFolders",
+  waiting: "waitingToSyncYourChangesAreSavedHere",
+  syncing: "syncingFolders",
+  synced: "foldersAreSynced",
+  error: "couldnTSyncFolders",
+  mismatch: "thisTelegramAccountDoesnTMatchTheOneSigned",
+} as const;
 
 function ConflictChoice(props: {
   conflict: SyncConflict;
@@ -41,14 +41,14 @@ function ConflictChoice(props: {
   return (
     <form class="personal-sync-conflict" onSubmit={save}>
       <fieldset disabled={saving()}>
-        <legend>{t("chooseADestinationFor")} {props.chatName(props.conflict.chatId)}.</legend>
+        <legend>{t("chooseADestinationForChat", { chat: isolateText(props.chatName(props.conflict.chatId)) })}</legend>
         <label>
           <input type="radio" name="destination" checked={choice() === "device"} onChange={() => setChoice("device")} />
-          <span>{t("thisDevice")} <strong>{props.destinationName(props.conflict.device)}</strong></span>
+          <span>{t("thisDevice")} <strong><bdi>{props.destinationName(props.conflict.device)}</bdi></strong></span>
         </label>
         <label>
           <input type="radio" name="destination" checked={choice() === "synced"} onChange={() => setChoice("synced")} />
-          <span>{t("synced")} <strong>{props.destinationName(props.conflict.synced)}</strong></span>
+          <span>{t("synced")} <strong><bdi>{props.destinationName(props.conflict.synced)}</bdi></strong></span>
         </label>
         <button type="submit" class="text-action" disabled={!choice()}>{t("saveDestination")}</button>
         <Show when={failed()}><p class="error-text" role="alert">{t("couldnTSaveThisChange")}</p></Show>
@@ -69,7 +69,7 @@ export function PersonalSync(props: {
   return (
     <section class="personal-sync" aria-label={t("personalFolderSync")}>
       <div class="personal-folder-controls">
-        <p role="status">{messages[props.view.status]}</p>
+        <p role="status">{t(messages[props.view.status])}</p>
         <Show when={props.view.status === "local"}>
           <button class="text-action" type="button" onClick={() => offered() ? props.confirm() : setOffered(true)}>
             {offered() ? t("confirmWithTelegram") : t("enableSync")}

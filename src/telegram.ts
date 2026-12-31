@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+import { InterfaceError } from "./interface-error";
 import {
   allChats, archiveChats, stripEmoji,
   type Attachment, type AvatarPhoto, type Chat, type ChatKind, type FileKind, type Folder,
@@ -219,7 +221,7 @@ export function isTelegramFolderId(id: string): boolean {
 
 function requireTelegramFolderId(id: string): number {
   if (!isTelegramFolderId(id)) {
-    throw new Error("This folder is managed locally in Philegram, not in Telegram.");
+    throw new InterfaceError("thisFolderIsManagedLocallyInPhilegramNotIn");
   }
   return Number(id);
 }
@@ -295,7 +297,7 @@ export function buildTelegramFolderPayload(
       };
   if (patch.name !== undefined) {
     const trimmed = patch.name.trim();
-    if (!trimmed) throw new Error("Enter a folder name.");
+    if (!trimmed) throw new InterfaceError("enterAFolderName");
     const currentText = base.name.text.text;
     if (trimmed !== currentText) {
       base.name = {
@@ -436,16 +438,16 @@ const mediaLabels: Record<string, string> = {
 };
 
 export function errorText(error: unknown): string {
+  if (error instanceof InterfaceError) return t(error.key);
   if (typeof error === "object" && error && "message" in error && typeof error.message === "string") {
-    if (error.message === "PHONE_NUMBER_INVALID") return "Enter your phone number with its country code.";
-    if (error.message === "PHONE_CODE_INVALID") return "The code is incorrect.";
-    if (error.message === "PASSWORD_HASH_INVALID") return "The password is incorrect.";
-    if (error.message === "PHONE_CODE_EXPIRED") return "The code expired. Choose Change phone number and enter your number again to get a new code.";
-    if (error.message === "API_ID_INVALID") return "Telegram rejected the configured API ID or hash.";
-    if (/^FLOOD_WAIT|^Too Many Requests/i.test(error.message)) return "Telegram is limiting requests. Wait before trying again.";
-    return error.message;
+    if (error.message === "PHONE_NUMBER_INVALID") return t("enterYourPhoneNumberWithItsCountryCode");
+    if (error.message === "PHONE_CODE_INVALID") return t("theCodeIsIncorrect");
+    if (error.message === "PASSWORD_HASH_INVALID") return t("thePasswordIsIncorrect");
+    if (error.message === "PHONE_CODE_EXPIRED") return t("theCodeExpiredChooseChangePhoneNumberAndEnter");
+    if (error.message === "API_ID_INVALID") return t("telegramRejectedTheConfiguredApiIdOrHash");
+    if (/^FLOOD_WAIT|^Too Many Requests/i.test(error.message)) return t("telegramIsLimitingRequestsWaitBeforeTryingAgain");
   }
-  return "Telegram did not complete the request.";
+  return t("telegramDidNotCompleteTheRequest");
 }
 
 function describeContent(content: TdContent): string {
@@ -461,7 +463,7 @@ function displayName(user?: TdUser): string {
 async function preparePhoto(file: File, optimize: boolean) {
   let bitmap: ImageBitmap;
   try { bitmap = await createImageBitmap(file); }
-  catch { throw new Error("This image could not be opened. Try sending it as a document."); }
+  catch { throw new InterfaceError("thisImageCouldNotBeOpenedTrySendingIt"); }
   try {
     const original = { data: file, width: bitmap.width, height: bitmap.height };
     if (!optimize || file.type !== "image/jpeg" || file.size < 1024 * 1024) return original;
@@ -527,12 +529,12 @@ export function loadTdWeb(): Promise<TdClientConstructor> {
     script.onload = () => {
       const client = constructor();
       if (client) resolve(client);
-      else reject(new Error("The Telegram runtime (TDWeb) bundle is invalid. Please redeploy or check the build configuration."));
+      else reject(new InterfaceError("theTelegramRuntimeTdwebBundleIsInvalidPleaseRedeploy"));
       script.remove();
     };
     script.onerror = () => {
       script.remove();
-      reject(new Error("Unable to load the Telegram runtime (TDWeb). Please refresh the page or check the site deployment."));
+      reject(new InterfaceError("unableToLoadTheTelegramRuntimeTdwebPleaseRefresh"));
     };
     document.head.append(script);
   });
@@ -865,7 +867,7 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
 
   async addRecommendedTelegramFolder(key: string): Promise<Folder> {
     const raw = this.recommendedCache.get(key);
-    if (!raw) throw new Error("This recommendation is no longer available. Refresh and try again.");
+    if (!raw) throw new InterfaceError("thisRecommendationIsNoLongerAvailableRefreshAndTry");
     const folder = buildTelegramFolderPayload(raw, {});
     const info = await this.send<TdObject & TdFolder>({ "@type": "createChatFolder", folder });
     return { id: String(info.id), name: stripEmoji(info.name?.text?.text ?? "") || raw.name.text.text };
@@ -879,7 +881,7 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
     if (this.disposed) return;
     this.disposed = true;
     clearTimeout(this.chatEmitTimer);
-    for (const pending of this.sending.values()) pending.reject(new Error("Telegram session closed."));
+    for (const pending of this.sending.values()) pending.reject(new InterfaceError("telegramSessionClosed"));
     this.sending.clear();
     void this.send({ "@type": "close" }).catch(() => {});
   }
@@ -950,10 +952,10 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
       options: { "@type": "messageSendOptions", disable_notification: quiet },
     });
     if (response.sending_state?.["@type"] === "messageSendingStateFailed") {
-      throw response.sending_state.error ?? new Error("Telegram could not send the message.");
+      throw response.sending_state.error ?? new InterfaceError("telegramCouldNotSendTheMessage");
     }
     if (response.sending_state?.["@type"] !== "messageSendingStatePending") return this.formatMessage(response);
-    if (this.disposed) throw new Error("Telegram session closed.");
+    if (this.disposed) throw new InterfaceError("telegramSessionClosed");
     const key = `${id}:${response.id}`;
     const arrived = this.sendUpdates.get(key);
     if (arrived) {
@@ -1057,7 +1059,7 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
       }));
       for (const candidate of matches) {
         if (!candidate) continue;
-        if (match) throw new Error("More than one index matches this folder. Check the matching channels in Telegram, then retry.");
+        if (match) throw new InterfaceError("moreThanOneIndexMatchesThisFolderCheckThe");
         this.checkPrivateIndexChannel(candidate.group);
         match = String(candidate.id);
       }
@@ -1067,7 +1069,7 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
 
   private async loadIndexChatLists() {
     for (let page = 0; page < 12; page += 1) {
-      if (this.disposed || !this.signedIn) throw new Error("The Telegram session changed.");
+      if (this.disposed || !this.signedIn) throw new InterfaceError("theTelegramSessionChanged");
       if (this.complete.has(allChats) && this.complete.has(archiveChats)) return;
       await Promise.all([
         this.loadChatList(allChats, chatList(allChats), 100),
@@ -1075,27 +1077,27 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
       ]);
     }
     if (!this.complete.has(allChats) || !this.complete.has(archiveChats)) {
-      throw new Error("Telegram is still loading chats. Retry to continue checking for the index.");
+      throw new InterfaceError("telegramIsStillLoadingChatsRetryToContinueChecking");
     }
   }
 
   async ensurePrivateIndexChannel(id: string, matchesDescription?: (description: string) => boolean) {
     const chat = await this.send<TdChat>({ "@type": "getChat", chat_id: Number(id) });
-    if (!chat.type.is_channel || !chat.type.supergroup_id) throw new Error("The index destination is unavailable.");
+    if (!chat.type.is_channel || !chat.type.supergroup_id) throw new InterfaceError("theIndexDestinationIsUnavailable");
     const group = await this.send<TdSupergroup>({ "@type": "getSupergroup", supergroup_id: chat.type.supergroup_id });
     if (matchesDescription) {
       const { description } = await this.send<TdObject & { description: string }>({
         "@type": "getSupergroupFullInfo", supergroup_id: chat.type.supergroup_id,
       });
-      if (!matchesDescription(description)) throw new Error("This index belongs to a different folder.");
+      if (!matchesDescription(description)) throw new InterfaceError("thisIndexBelongsToADifferentFolder");
     }
     this.checkPrivateIndexChannel(group);
   }
 
   private checkPrivateIndexChannel(group: TdSupergroup) {
-    if (group.usernames?.active_usernames?.length) throw new Error("Make the index channel private to resume indexing.");
+    if (group.usernames?.active_usernames?.length) throw new InterfaceError("makeTheIndexChannelPrivateToResumeIndexing");
     if (group.status["@type"] !== "chatMemberStatusCreator" && !group.status.rights?.can_post_messages) {
-      throw new Error("Posting access to the index channel is unavailable.");
+      throw new InterfaceError("postingAccessToTheIndexChannelIsUnavailable");
     }
   }
 
@@ -1160,7 +1162,7 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
     const response = await this.send<TdObject & TdFile>({
       "@type": "downloadFile", file_id: id, priority, offset: 0, limit: 0, synchronous: true,
     });
-    if (!response.local?.is_downloading_completed) throw new Error("Telegram did not finish the download.");
+    if (!response.local?.is_downloading_completed) throw new InterfaceError("telegramDidNotFinishTheDownload");
     const { data } = await this.send<TdObject & { data: Blob }>({ "@type": "readFile", file_id: id });
     return data;
   }

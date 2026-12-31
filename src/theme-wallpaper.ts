@@ -1,14 +1,16 @@
+import type { TextKey } from "./locales/en";
+import { InterfaceError } from "./interface-error";
 const databaseName = "philegram-wallpapers";
 const storeName = "accounts";
 export const maxWallpaperBytes = 5 * 1024 * 1024;
 export const allowedWallpaperTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-export function validateWallpaperFile(file: { type: string; size: number }): string | undefined {
+export function validateWallpaperFile(file: { type: string; size: number }): TextKey | undefined {
   if (!allowedWallpaperTypes.has(file.type)) {
-    return "Choose a JPEG, PNG, or WebP image.";
+    return "chooseAJpegPngOrWebpImage";
   }
   if (file.size <= 0 || file.size > maxWallpaperBytes) {
-    return "Choose an image smaller than 5 MB.";
+    return "chooseAnImageSmallerThan5Mb";
   }
   return undefined;
 }
@@ -22,7 +24,7 @@ function openDatabase(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("Couldn’t open wallpaper storage."));
+    request.onerror = () => reject(request.error ?? new InterfaceError("couldnTOpenWallpaperStorage"));
   });
 }
 
@@ -43,14 +45,14 @@ export async function readWallpaper(accountId: string): Promise<Blob | undefined
 
 export async function saveWallpaper(accountId: string, file: File): Promise<void> {
   const error = validateWallpaperFile(file);
-  if (error) throw new Error(error);
+  if (error) throw new InterfaceError(error);
   const previewUrl = URL.createObjectURL(file);
   try {
     const preview = new Image();
     preview.src = previewUrl;
     await preview.decode();
   } catch {
-    throw new Error("Couldn’t read this image.");
+    throw new InterfaceError("couldnTReadThisImage");
   } finally {
     URL.revokeObjectURL(previewUrl);
   }
@@ -60,7 +62,7 @@ export async function saveWallpaper(accountId: string, file: File): Promise<void
       const tx = db.transaction(storeName, "readwrite");
       tx.objectStore(storeName).put(file, accountId);
       tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error("Couldn’t save this wallpaper."));
+      tx.onabort = () => reject(tx.error ?? new InterfaceError("couldnTSaveThisWallpaper"));
     });
   } finally {
     db.close();
@@ -75,7 +77,7 @@ export async function deleteWallpaper(accountId: string): Promise<void> {
       const tx = db.transaction(storeName, "readwrite");
       tx.objectStore(storeName).delete(accountId);
       tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error("Couldn’t remove this wallpaper."));
+      tx.onabort = () => reject(tx.error ?? new InterfaceError("couldnTRemoveThisWallpaper"));
     });
   } finally {
     db.close();

@@ -1,3 +1,6 @@
+import { isolateText } from "./i18n";
+import type { TextKey } from "./locales/en";
+import { t } from "./i18n";
 import { For, Show, createSignal, onSettled } from "solid-js";
 import type {
   Folder,
@@ -54,15 +57,15 @@ export interface PersonalFolderActions {
   remove(id: string): Promise<boolean>;
 }
 
-const flagLabels: Array<{ key: keyof TelegramFolderFlags; label: string }> = [
-  { key: "includeContacts", label: "Contacts" },
-  { key: "includeNonContacts", label: "Non-contacts" },
-  { key: "includeGroups", label: "Groups" },
-  { key: "includeChannels", label: "Channels" },
-  { key: "includeBots", label: "Bots" },
-  { key: "excludeMuted", label: "Exclude muted" },
-  { key: "excludeRead", label: "Exclude read" },
-  { key: "excludeArchived", label: "Exclude archived" },
+const flagLabels: Array<{ key: keyof TelegramFolderFlags; label: TextKey }> = [
+  { key: "includeContacts", label: "contacts" },
+  { key: "includeNonContacts", label: "nonContacts" },
+  { key: "includeGroups", label: "groups" },
+  { key: "includeChannels", label: "channels" },
+  { key: "includeBots", label: "bots" },
+  { key: "excludeMuted", label: "excludeMuted" },
+  { key: "excludeRead", label: "excludeRead" },
+  { key: "excludeArchived", label: "excludeArchived" },
 ];
 
 export function FolderSettings(props: {
@@ -101,7 +104,7 @@ export function FolderSettings(props: {
       const list = await props.client.recommendedTelegramFolders();
       if (!closed) setRecommended(list);
     } catch {
-      if (!closed) setRecError("Couldn’t load this setting.");
+      if (!closed) setRecError(t("couldnTLoadThisSetting"));
     }
   }
 
@@ -144,7 +147,7 @@ export function FolderSettings(props: {
     if (!editor || tgBusy()) return;
     const trimmed = editor.name.trim();
     if (!trimmed) {
-      setTgError("Enter a folder name.");
+      setTgError(t("enterAFolderName"));
       return;
     }
     setTgBusy(true);
@@ -167,7 +170,7 @@ export function FolderSettings(props: {
       }
       if (!closed) setTgEditor(undefined);
     } catch (error) {
-      if (!closed) setTgError(errorText(error) || "Couldn’t save this change.");
+      if (!closed) setTgError(errorText(error) || t("couldnTSaveThisChange"));
     } finally {
       if (!closed) setTgBusy(false);
     }
@@ -184,7 +187,7 @@ export function FolderSettings(props: {
     try {
       await props.client.reorderTelegramFolders(ids);
     } catch (error) {
-      if (!closed) setTgError(errorText(error) || "Couldn’t save this change.");
+      if (!closed) setTgError(errorText(error) || t("couldnTSaveThisChange"));
     } finally {
       if (!closed) setTgBusy(false);
     }
@@ -199,7 +202,7 @@ export function FolderSettings(props: {
       await props.client.deleteTelegramFolder(target.id);
       if (!closed) setTgRemoving(undefined);
     } catch (error) {
-      if (!closed) setTgError(errorText(error) || "Couldn’t save this change.");
+      if (!closed) setTgError(errorText(error) || t("couldnTSaveThisChange"));
     } finally {
       if (!closed) setTgBusy(false);
     }
@@ -213,7 +216,7 @@ export function FolderSettings(props: {
       await props.client.addRecommendedTelegramFolder(item.key);
       if (!closed) await loadRecommended();
     } catch (error) {
-      if (!closed) setRecError(errorText(error) || "Couldn’t save this change.");
+      if (!closed) setRecError(errorText(error) || t("couldnTSaveThisChange"));
     } finally {
       if (!closed) setRecBusy("");
     }
@@ -225,7 +228,7 @@ export function FolderSettings(props: {
     if (!editor || personalBusy()) return;
     const trimmed = editor.name.trim();
     if (!trimmed) {
-      setPersonalError("Enter a folder name.");
+      setPersonalError(t("enterAFolderName"));
       return;
     }
     setPersonalBusy(true);
@@ -235,7 +238,7 @@ export function FolderSettings(props: {
         ? await props.personalActions.create(trimmed)
         : await props.personalActions.rename(editor.id, trimmed);
       if (ok && !closed) setPersonalEditor(undefined);
-      else if (!ok && !closed) setPersonalError("Couldn’t save this change.");
+      else if (!ok && !closed) setPersonalError(t("couldnTSaveThisChange"));
     } finally {
       if (!closed) setPersonalBusy(false);
     }
@@ -247,7 +250,7 @@ export function FolderSettings(props: {
     setPersonalError("");
     try {
       const ok = await props.personalActions.reorder(id, direction);
-      if (!ok && !closed) setPersonalError("Couldn’t save this change.");
+      if (!ok && !closed) setPersonalError(t("couldnTSaveThisChange"));
     } finally {
       if (!closed) setPersonalBusy(false);
     }
@@ -261,7 +264,7 @@ export function FolderSettings(props: {
     try {
       const ok = await props.personalActions.remove(target.id);
       if (ok && !closed) setPersonalRemoving(undefined);
-      else if (!ok && !closed) setPersonalError("Couldn’t save this change.");
+      else if (!ok && !closed) setPersonalError(t("couldnTSaveThisChange"));
     } finally {
       if (!closed) setPersonalBusy(false);
     }
@@ -269,75 +272,75 @@ export function FolderSettings(props: {
 
   return <>
     <section class="account-group">
-      <h3 class="account-section-title">Appearance (this browser)</h3>
+      <h3 class="account-section-title">{t("appearanceThisBrowser")}</h3>
       <label class="account-select">
-        <span>Folder bar position</span>
+        <span>{t("folderBarPosition")}</span>
         <select value={props.appearance.position}
           onChange={(event) => setAppearance("position", event.currentTarget.value as FolderPosition)}>
-          <option value="left">Left</option>
-          <option value="top">Top</option>
+          <option value="left">{t("left")}</option>
+          <option value="top">{t("top")}</option>
         </select>
       </label>
       <label class="account-select">
-        <span>Folder labels</span>
+        <span>{t("folderLabels")}</span>
         <select value={props.appearance.labels}
           onChange={(event) => setAppearance("labels", event.currentTarget.value as FolderLabelMode)}>
-          <option value="always">Always show</option>
-          <option value="active">Active folder only</option>
-          <option value="icons">Icons only</option>
+          <option value="always">{t("alwaysShow")}</option>
+          <option value="active">{t("activeFolderOnly")}</option>
+          <option value="icons">{t("iconsOnly")}</option>
         </select>
       </label>
       <label class="account-select">
-        <span>Badge counter</span>
+        <span>{t("badgeCounter")}</span>
         <select value={props.appearance.badgeMode}
           onChange={(event) => setAppearance("badgeMode", event.currentTarget.value as FolderBadgeMode)}>
-          <option value="off">Off</option>
-          <option value="unread">Unread chats</option>
-          <option value="unmuted">Unread unmuted chats</option>
-          <option value="total">All chats</option>
+          <option value="off">{t("off")}</option>
+          <option value="unread">{t("unreadChats")}</option>
+          <option value="unmuted">{t("unreadUnmutedChats")}</option>
+          <option value="total">{t("allChats2")}</option>
         </select>
       </label>
       <label class="preference">
-        <span>Archive as Folder</span>
+        <span>{t("archiveAsFolder")}</span>
         <input type="checkbox" role="switch" checked={props.appearance.archiveAsFolder}
           onChange={(event) => setAppearance("archiveAsFolder", event.currentTarget.checked)} />
       </label>
-      <p>Showing Archive in folder navigation opens your Telegram archive list without moving any chats.</p>
-      <Show when={storageError()}><p role="alert">Changes apply to this session only.</p></Show>
+      <p>{t("showingArchiveInFolderNavigationOpensYourTelegramArchive")}</p>
+      <Show when={storageError()}><p role="alert">{t("changesApplyToThisSessionOnly")}</p></Show>
     </section>
 
-    <section class="account-group" aria-label="Telegram folders">
-      <h3 class="account-section-title">Telegram folders (Chat)</h3>
-      <p>Synced with your Telegram account. Does not change Philegram Personal folders.</p>
+    <section class="account-group" aria-label={t("telegramFolders")}>
+      <h3 class="account-section-title">{t("telegramFoldersChat")}</h3>
+      <p>{t("syncedWithYourTelegramAccountDoesNotChangePhilegram")}</p>
       <div class="folder-settings-row">
-        <strong>All Chats</strong>
-        <span class="folder-settings-note">Built in</span>
+        <strong>{t("allChats")}</strong>
+        <span class="folder-settings-note">{t("builtIn")}</span>
       </div>
       <For each={props.telegramFolders}>
         {(folder, index) => <div class="folder-settings-item">
           <div class="folder-settings-row">
-            <strong>{folder.name}</strong>
+            <strong><bdi>{folder.name}</bdi></strong>
             <div class="folder-settings-actions">
               <button type="button" class="account-chip" disabled={tgBusy()}
-                onClick={() => void openTelegramEdit(folder)}>Edit</button>
-              <button type="button" class="account-chip" aria-label={`Move ${folder.name} up`}
+                onClick={() => void openTelegramEdit(folder)}>{t("edit")}</button>
+              <button type="button" class="account-chip" aria-label={t("moveNameUp", { name: isolateText(folder.name) })}
                 disabled={tgBusy() || index() === 0}
-                onClick={() => void reorderTelegram(index(), -1)}>Move up</button>
-              <button type="button" class="account-chip" aria-label={`Move ${folder.name} down`}
+                onClick={() => void reorderTelegram(index(), -1)}>{t("moveUp")}</button>
+              <button type="button" class="account-chip" aria-label={t("moveNameDown", { name: isolateText(folder.name) })}
                 disabled={tgBusy() || index() === props.telegramFolders.length - 1}
-                onClick={() => void reorderTelegram(index(), 1)}>Move down</button>
+                onClick={() => void reorderTelegram(index(), 1)}>{t("moveDown")}</button>
               <button type="button" class="account-chip danger" disabled={tgBusy()}
-                onClick={() => { setTgEditor(undefined); setTgRemoving(folder); setTgError(""); }}>Remove</button>
+                onClick={() => { setTgEditor(undefined); setTgRemoving(folder); setTgError(""); }}>{t("remove")}</button>
             </div>
           </div>
           <Show when={tgRemoving()?.id === folder.id}>
             <div class="folder-settings-confirm">
-              <p>Remove {folder.name}? Conversations will remain in your account.</p>
+              <p>{t("removeNameConversationsWillRemainInYourAccount", { name: isolateText(folder.name) })}</p>
               <div class="folder-settings-actions">
                 <button type="button" class="account-chip danger" disabled={tgBusy()}
-                  onClick={() => void confirmRemoveTelegram()}>Remove folder</button>
+                  onClick={() => void confirmRemoveTelegram()}>{t("removeFolder")}</button>
                 <button type="button" class="account-chip" disabled={tgBusy()}
-                  onClick={() => setTgRemoving(undefined)}>Keep folder</button>
+                  onClick={() => setTgRemoving(undefined)}>{t("keepFolder")}</button>
               </div>
             </div>
           </Show>
@@ -346,17 +349,17 @@ export function FolderSettings(props: {
       <Show when={tgEditor()}>
         {(editor) => <form class="folder-settings-form" onSubmit={(event) => void submitTelegramEditor(event)}>
           <label>
-            <span>{editor().kind === "create" ? "New Telegram folder name" : "Telegram folder name"}</span>
+            <span>{editor().kind === "create" ? t("newTelegramFolderName") : t("telegramFolderName")}</span>
             <input type="text" maxlength="12" required disabled={tgBusy()} value={editor().name}
               onInput={(event) => setTgEditor({ ...editor(), name: event.currentTarget.value })} />
           </label>
           <Show when={editor().kind === "edit"}>
-            <p>Existing pinned, included, and excluded chats and folder icons are preserved.</p>
+            <p>{t("existingPinnedIncludedAndExcludedChatsAndFolderIcons")}</p>
           </Show>
           <div class="folder-settings-flags">
             <For each={flagLabels}>
               {({ key, label }) => <label class="preference">
-                <span>{label}</span>
+                <span>{t(label)}</span>
                 <input type="checkbox" role="switch" disabled={tgBusy()} checked={editor().flags[key]}
                   onChange={(event) => setTgEditor({
                     ...editor(),
@@ -367,10 +370,10 @@ export function FolderSettings(props: {
           </div>
           <div class="folder-settings-actions">
             <button type="submit" class="account-primary" disabled={tgBusy()}>
-              {tgBusy() ? "Saving…" : editor().kind === "create" ? "Create folder" : "Save folder"}
+              {tgBusy() ? t("saving") : editor().kind === "create" ? t("createFolder") : t("saveFolder")}
             </button>
             <button type="button" class="account-chip" disabled={tgBusy()}
-              onClick={() => { setTgEditor(undefined); setTgError(""); }}>Cancel</button>
+              onClick={() => { setTgEditor(undefined); setTgError(""); }}>{t("cancel")}</button>
           </div>
         </form>}
       </Show>
@@ -380,70 +383,70 @@ export function FolderSettings(props: {
             setTgRemoving(undefined);
             setTgError("");
             setTgEditor({ kind: "create", name: "", flags: { ...defaultTelegramFolderFlags } });
-          }}>Create Telegram folder</button>
+          }}>{t("createTelegramFolder")}</button>
       </Show>
       <Show when={tgError()}><p role="alert">{tgError()}</p></Show>
     </section>
 
     <Show when={(recommended() ?? []).length > 0 || recError()}>
-      <section class="account-group" aria-label="Recommended Telegram folders">
-        <h3 class="account-section-title">Recommended Telegram folders</h3>
+      <section class="account-group" aria-label={t("recommendedTelegramFolders")}>
+        <h3 class="account-section-title">{t("recommendedTelegramFolders")}</h3>
         <For each={recommended() ?? []}>
           {(item) => <div class="folder-settings-row">
             <div>
-              <strong>{item.name}</strong>
+              <strong><bdi>{item.name}</bdi></strong>
               <Show when={item.isPersonalName}>
-                <span class="folder-settings-tag">Personal · Telegram folder</span>
+                <span class="folder-settings-tag">{t("personalTelegramFolder")}</span>
               </Show>
               <Show when={item.description}><p>{item.description}</p></Show>
             </div>
             <button type="button" class="account-chip" disabled={Boolean(recBusy())}
               onClick={() => void addRecommendation(item)}>
-              {recBusy() === item.key ? "Adding…" : "Add"}
+              {recBusy() === item.key ? t("adding") : t("add")}
             </button>
           </div>}
         </For>
         <Show when={recError()}>
           <p role="alert">{recError()}</p>
-          <button type="button" class="account-row" onClick={() => void loadRecommended()}>Try again</button>
+          <button type="button" class="account-row" onClick={() => void loadRecommended()}>{t("tryAgain")}</button>
         </Show>
       </section>
     </Show>
 
-    <section class="account-group" aria-label="Personal folders">
-      <h3 class="account-section-title">Personal folders (Philegram)</h3>
-      <p>Stored for Philegram Personal only. Does not change your Telegram folders.</p>
+    <section class="account-group" aria-label={t("personalFolders")}>
+      <h3 class="account-section-title">{t("personalFoldersPhilegram")}</h3>
+      <p>{t("storedForPhilegramPersonalOnlyDoesNotChangeYour")}</p>
       <div class="folder-settings-row">
-        <strong>All Chats</strong>
-        <span class="folder-settings-note">Built in</span>
+        <strong>{t("allChats")}</strong>
+        <span class="folder-settings-note">{t("builtIn")}</span>
       </div>
       <For each={props.personalFolders}>
         {(folder, index) => <div class="folder-settings-item">
           <div class="folder-settings-row">
-            <strong>{folder.name}</strong>
+            <strong><bdi>{folder.name}</bdi></strong>
             <div class="folder-settings-actions">
               <button type="button" class="account-chip" disabled={personalBusy()}
                 onClick={() => { setPersonalRemoving(undefined); setPersonalError(""); setPersonalEditor({ kind: "rename", id: folder.id, name: folder.name }); }}>
-                Rename
+                {t("rename")}
               </button>
-              <button type="button" class="account-chip" aria-label={`Move ${folder.name} up`}
+              <button type="button" class="account-chip" aria-label={t("moveNameUp", { name: isolateText(folder.name) })}
                 disabled={personalBusy() || index() === 0}
-                onClick={() => void reorderPersonal(folder.id, -1)}>Move up</button>
-              <button type="button" class="account-chip" aria-label={`Move ${folder.name} down`}
+                onClick={() => void reorderPersonal(folder.id, -1)}>{t("moveUp")}</button>
+              <button type="button" class="account-chip" aria-label={t("moveNameDown", { name: isolateText(folder.name) })}
                 disabled={personalBusy() || index() === props.personalFolders.length - 1}
-                onClick={() => void reorderPersonal(folder.id, 1)}>Move down</button>
+                onClick={() => void reorderPersonal(folder.id, 1)}>{t("moveDown")}</button>
               <button type="button" class="account-chip danger" disabled={personalBusy()}
-                onClick={() => { setPersonalEditor(undefined); setPersonalRemoving(folder); setPersonalError(""); }}>Remove</button>
+                onClick={() => { setPersonalEditor(undefined); setPersonalRemoving(folder); setPersonalError(""); }}>{t("remove")}</button>
             </div>
           </div>
           <Show when={personalRemoving()?.id === folder.id}>
             <div class="folder-settings-confirm">
-              <p>Remove {folder.name}? Conversations will remain in your account.</p>
+              <p>{t("removeNameConversationsWillRemainInYourAccount", { name: isolateText(folder.name) })}</p>
               <div class="folder-settings-actions">
                 <button type="button" class="account-chip danger" disabled={personalBusy()}
-                  onClick={() => void confirmRemovePersonal()}>Remove folder</button>
+                  onClick={() => void confirmRemovePersonal()}>{t("removeFolder")}</button>
                 <button type="button" class="account-chip" disabled={personalBusy()}
-                  onClick={() => setPersonalRemoving(undefined)}>Keep folder</button>
+                  onClick={() => setPersonalRemoving(undefined)}>{t("keepFolder")}</button>
               </div>
             </div>
           </Show>
@@ -452,16 +455,16 @@ export function FolderSettings(props: {
       <Show when={personalEditor()}>
         {(editor) => <form class="folder-settings-form" onSubmit={(event) => void submitPersonalEditor(event)}>
           <label>
-            <span>{editor().kind === "create" ? "New Personal folder name" : "Personal folder name"}</span>
+            <span>{editor().kind === "create" ? t("newPersonalFolderName") : t("personalFolderName")}</span>
             <input type="text" maxlength="80" required disabled={personalBusy()} value={editor().name}
               onInput={(event) => setPersonalEditor({ ...editor(), name: event.currentTarget.value })} />
           </label>
           <div class="folder-settings-actions">
             <button type="submit" class="account-primary" disabled={personalBusy()}>
-              {personalBusy() ? "Saving…" : editor().kind === "create" ? "Create folder" : "Save folder name"}
+              {personalBusy() ? t("saving") : editor().kind === "create" ? t("createFolder") : t("saveFolderName")}
             </button>
             <button type="button" class="account-chip" disabled={personalBusy()}
-              onClick={() => { setPersonalEditor(undefined); setPersonalError(""); }}>Cancel</button>
+              onClick={() => { setPersonalEditor(undefined); setPersonalError(""); }}>{t("cancel")}</button>
           </div>
         </form>}
       </Show>
@@ -471,7 +474,7 @@ export function FolderSettings(props: {
             setPersonalRemoving(undefined);
             setPersonalError("");
             setPersonalEditor({ kind: "create", name: "" });
-          }}>Create folder</button>
+          }}>{t("createFolder")}</button>
       </Show>
       <Show when={personalError()}><p role="alert">{personalError()}</p></Show>
     </section>

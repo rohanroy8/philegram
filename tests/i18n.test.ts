@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createLanguage, verifyCatalog, type LocalePack } from "../src/i18n";
+import { createLanguage, isolateText, verifyCatalog, type LocalePack } from "../src/i18n";
 import { english, type Catalog } from "../src/locales/en";
 
-const arabic = { ...english, language: "اللغة", countUnread: "{count} غير مقروء" };
+const arabic = {
+  ...english,
+  language: "اللغة",
+  countUnread: "{count} غير مقروء",
+  chooseADestinationForChat: "اختر وجهة للمحادثة {chat}.",
+};
 const rtl: LocalePack = {
   id: "ar", label: "العربية", direction: "rtl", load: async () => ({ default: arabic }),
 };
@@ -31,6 +36,8 @@ describe("Language catalog loading", () => {
     assert.equal(await language.select("ar"), true);
     assert.deepEqual(documentElement, { lang: "ar", dir: "rtl" });
     assert.equal(language.t("language"), "اللغة");
+    assert.equal(language.t("chooseADestinationForChat", { chat: isolateText("Design & Notes") }),
+      "اختر وجهة للمحادثة \u2068Design & Notes\u2069.");
     assert.equal(language.t("countUnread", { count: language.formatNumber(2) }),
       `${new Intl.NumberFormat("ar").format(2)} غير مقروء`);
     await language.scope("bob");

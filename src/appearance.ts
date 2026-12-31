@@ -1,3 +1,4 @@
+import type { TextKey } from "./locales/en";
 export type ThemePresetId =
   | "default"
   | "blue"
@@ -50,10 +51,10 @@ export const automaticNightEnd = "07:00";
 export const minMessageFontSize = 12;
 export const maxMessageFontSize = 22;
 
-export const themePresets: Array<{ id: ThemePresetId; label: string; tokens: ThemeTokens }> = [
+export const themePresets: Array<{ id: ThemePresetId; label: TextKey; tokens: ThemeTokens }> = [
   {
     id: "default",
-    label: "Default",
+    label: "default",
     tokens: {
       ink: "#f7f8fc",
       muted: "#adb5c3",
@@ -69,7 +70,7 @@ export const themePresets: Array<{ id: ThemePresetId; label: string; tokens: The
   },
   {
     id: "blue",
-    label: "Blue",
+    label: "blue",
     tokens: {
       ink: "#f4f8ff",
       muted: "#a9b8cf",
@@ -85,7 +86,7 @@ export const themePresets: Array<{ id: ThemePresetId; label: string; tokens: The
   },
   {
     id: "red",
-    label: "Red",
+    label: "red",
     tokens: {
       ink: "#fff5f5",
       muted: "#ccb0b3",
@@ -101,7 +102,7 @@ export const themePresets: Array<{ id: ThemePresetId; label: string; tokens: The
   },
   {
     id: "orange",
-    label: "Orange",
+    label: "orange",
     tokens: {
       ink: "#fff8f1",
       muted: "#cab7a4",
@@ -117,7 +118,7 @@ export const themePresets: Array<{ id: ThemePresetId; label: string; tokens: The
   },
   {
     id: "green",
-    label: "Green",
+    label: "green",
     tokens: {
       ink: "#f3fbf6",
       muted: "#a8c2b3",
@@ -133,7 +134,7 @@ export const themePresets: Array<{ id: ThemePresetId; label: string; tokens: The
   },
   {
     id: "pink",
-    label: "Pink",
+    label: "pink",
     tokens: {
       ink: "#fff5fa",
       muted: "#cab0be",
@@ -149,7 +150,7 @@ export const themePresets: Array<{ id: ThemePresetId; label: string; tokens: The
   },
   {
     id: "cyan",
-    label: "Cyan",
+    label: "cyan",
     tokens: {
       ink: "#f2fbfc",
       muted: "#a4c0c4",
@@ -165,7 +166,7 @@ export const themePresets: Array<{ id: ThemePresetId; label: string; tokens: The
   },
   {
     id: "night-blue",
-    label: "Night Blue",
+    label: "nightBlue",
     tokens: {
       ink: "#f2f6ff",
       muted: "#a2b0c9",
@@ -181,7 +182,7 @@ export const themePresets: Array<{ id: ThemePresetId; label: string; tokens: The
   },
   {
     id: "night-black",
-    label: "Night Black",
+    label: "nightBlack",
     tokens: {
       ink: "#f5f6fa",
       muted: "#a8b0bd",
@@ -239,30 +240,31 @@ const tokenKeys: Array<keyof ThemeTokens> = [
   "ink", "muted", "surface", "rail", "raised", "line", "accent", "accentText", "accentInk", "focus",
 ];
 
-export function validateThemeTokens(tokens: Partial<ThemeTokens>): string[] {
-  const errors: string[] = [];
+export function validateThemeTokens(tokens: Partial<ThemeTokens>): TextKey[] {
+  const errors: TextKey[] = [];
   for (const key of tokenKeys) {
     if (!isHexColor(tokens[key])) {
-      errors.push(`Use a 6-digit hex color for ${key}.`);
+      errors.push("useSixDigitHexColors");
+      return errors;
     }
   }
   if (errors.length) return errors;
   const full = tokens as ThemeTokens;
   const backgrounds = [full.surface, full.raised, full.rail];
   if (backgrounds.some((background) => contrastRatio(full.ink, background) < 4.5)) {
-    errors.push("Primary text contrast on panels must be at least 4.5:1.");
+    errors.push("primaryTextContrastOnPanelsMustBeAtLeast");
   }
   if (backgrounds.some((background) => contrastRatio(full.muted, background) < 4.5)) {
-    errors.push("Secondary text contrast on panels must be at least 4.5:1.");
+    errors.push("secondaryTextContrastOnPanelsMustBeAtLeast");
   }
   if (contrastRatio(full.accentInk, full.accent) < 4.5) {
-    errors.push("Button text contrast against the accent must be at least 4.5:1.");
+    errors.push("buttonTextContrastAgainstTheAccentMustBeAt");
   }
   if (backgrounds.some((background) => contrastRatio(full.accentText, background) < 4.5)) {
-    errors.push("Link contrast on panels must be at least 4.5:1.");
+    errors.push("linkContrastOnPanelsMustBeAtLeast4");
   }
   if (backgrounds.some((background) => contrastRatio(full.focus, background) < 3)) {
-    errors.push("Focus outline contrast on panels must be at least 3:1.");
+    errors.push("focusOutlineContrastOnPanelsMustBeAtLeast");
   }
   return errors;
 }
@@ -276,12 +278,12 @@ export function parseMinutes(hhmm: string): number {
   return hours * 60 + minutes;
 }
 
-export function validateNightSchedule(start: string, end: string): string | undefined {
+export function validateNightSchedule(start: string, end: string): TextKey | undefined {
   if (!isValidScheduleTime(start) || !isValidScheduleTime(end)) {
-    return "Enter valid start and end times.";
+    return "enterValidStartAndEndTimes";
   }
   if (start === end) {
-    return "Start and end times must be different.";
+    return "startAndEndTimesMustBeDifferent";
   }
   return undefined;
 }

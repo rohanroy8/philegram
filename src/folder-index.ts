@@ -1,3 +1,4 @@
+import { InterfaceError } from "./interface-error";
 import type { Chat, Folder, Message, MessageLink } from "./inbox";
 import { errorText, type Telegram } from "./telegram";
 import type { PersonalFolder } from "./workspaces";
@@ -120,7 +121,7 @@ function folderBinding(folder: string) {
 }
 
 function saveSetup(key: string, value: string) {
-  if (!writeStorage(key, value)) throw new Error("Couldn’t save this index in the browser. Check storage and retry.");
+  if (!writeStorage(key, value)) throw new InterfaceError("couldnTSaveThisIndexInTheBrowserCheck");
 }
 
 export class FolderIndex {
@@ -164,7 +165,7 @@ export class FolderIndex {
   }
 
   private assertActive() {
-    if (this.stopped) throw new Error("The Telegram session changed.");
+    if (this.stopped) throw new InterfaceError("theTelegramSessionChanged");
   }
 
   private readSetup(key: string): IndexSetup | undefined {
@@ -184,7 +185,7 @@ export class FolderIndex {
       const saved = localStorage.getItem(key);
       const attempt = this.readSetup(key);
       if (attempt && (!attempt.channel || saved !== attempt.channel)) {
-        throw new Error("Index setup is unfinished. Retry to continue.");
+        throw new InterfaceError("indexSetupIsUnfinishedRetryToContinue");
       }
       const coordinator = this.coordination?.();
       const shared = await coordinator?.index(folder.id).catch(() => null);
@@ -198,7 +199,7 @@ export class FolderIndex {
       this.assertActive();
       if (saved && channel !== saved) saveSetup(`${key}.previous.${saved}`, saved);
       if (channel !== saved) saveSetup(key, channel);
-      if (!pinned || !isIndexRoot(pinned)) throw new Error("The pinned index needs to be restored.");
+      if (!pinned || !isIndexRoot(pinned)) throw new InterfaceError("thePinnedIndexNeedsToBeRestored");
       return channel;
     });
   }
@@ -215,15 +216,15 @@ export class FolderIndex {
         attempt = undefined;
       }
       const previous = typeof action === "object" ? action.replace : undefined;
-      if (previous && previous !== saved) throw new Error("The folder index changed. Check the current index and retry.");
-      if (attempt?.previous && attempt.previous !== saved) throw new Error("The folder index changed while setup was pending.");
+      if (previous && previous !== saved) throw new InterfaceError("theFolderIndexChangedCheckTheCurrentIndexAnd");
+      if (attempt?.previous && attempt.previous !== saved) throw new InterfaceError("theFolderIndexChangedWhileSetupWasPending");
 
       const title = `${folder.name} · Index`;
       let channel = attempt?.channel;
       if (attempt && !channel) {
         const description = attempt.description;
         channel = await this.client.indexChannelNamed(title, (value) => value === description);
-        if (!channel) throw new Error("The pending channel could not be found yet. Retry index setup.");
+        if (!channel) throw new InterfaceError("thePendingChannelCouldNotBeFoundYetRetry");
       }
       if (!attempt && !previous) {
         channel = saved ?? await this.client.indexChannelNamed(title, folderBinding(id));
@@ -238,9 +239,9 @@ export class FolderIndex {
         saveSetup(reservationKey, reservation);
         const claim = await coordinator.reserve(folder.id, reservation, (attempt?.previous ?? previous) || null);
         this.assertActive();
-        if (claim.kind === "busy") throw new Error("Another device is preparing this folder’s index. Retry in a moment.");
+        if (claim.kind === "busy") throw new InterfaceError("anotherDeviceIsPreparingThisFolderSIndexRetry");
         if (claim.kind === "existing") {
-          if (!claim.channel) throw new Error("The folder index changed. Retry to check for the index.");
+          if (!claim.channel) throw new InterfaceError("theFolderIndexChangedRetryToCheckForThe");
           const shared = claim.channel;
           this.recognized.add(shared);
           await destinationLock(`${prefix}channel.${shared}`, () => this.root(shared, folderBinding(id)));
@@ -253,9 +254,9 @@ export class FolderIndex {
           return shared;
         }
         if (claim.recoverOnly && (!channel || channel === previous)) {
-          if (previous) throw new Error("Check the replacement channels in Telegram, then retry the unfinished setup from its original device.");
+          if (previous) throw new InterfaceError("checkTheReplacementChannelsInTelegramThenRetryThe");
           channel = await this.client.indexChannelNamed(title, folderBinding(id));
-          if (!channel) throw new Error("Check the index channels in Telegram, then retry to recover the unfinished setup.");
+          if (!channel) throw new InterfaceError("checkTheIndexChannelsInTelegramThenRetryTo");
         }
       }
       this.assertActive();

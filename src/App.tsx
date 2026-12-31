@@ -1,3 +1,4 @@
+import { InterfaceError } from "./interface-error";
 import { For, Show, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
 import {
   allChats, archiveChats, stripEmoji,
@@ -15,7 +16,7 @@ import {
   type AppearanceSettings,
 } from "./appearance";
 import { deleteWallpaper, readWallpaper, saveWallpaper } from "./theme-wallpaper";
-import { t, uiLanguage } from "./i18n";
+import { isolateText, t, uiLanguage } from "./i18n";
 import { chatKindLabel, chatTime, fileKindLabel, fileSize, folderLabel, messageDay, messageTime, workspaceLabel } from "./localized-inbox";
 import { readPreferences, shouldSendOnEnter } from "./interface-preferences";
 import { AnimationMessage, Avatar, InlineImage, PhotoMessage } from "./InlineImage";
@@ -576,7 +577,7 @@ export function App() {
       journal.onChange(() => { void sync.refreshLocal().catch(() => {}); });
       const next = new PersonalWorkspaceRepository(storage, accountId, async (key, action) => {
         const write = () => {
-          if (repository !== next || telegram !== client) throw new Error("The Telegram session changed.");
+          if (repository !== next || telegram !== client) throw new InterfaceError("theTelegramSessionChanged");
           return action();
         };
         return navigator.locks ? navigator.locks.request(key, write) : write();
@@ -623,11 +624,11 @@ export function App() {
   }
 
   function folderDestinationName(destination: FolderDestination) {
-    if (destination.kind === "chat") return "Chat";
+    if (destination.kind === "chat") return workspaceLabel("Chat");
     if (destination.kind === "personal-folder") {
-      return personalFolders().find(({ id }) => id === destination.folderId)?.name ?? "Personal · All Chats";
+      return personalFolders().find(({ id }) => id === destination.folderId)?.name ?? t("personalAllChats");
     }
-    return "Personal · All Chats";
+    return t("personalAllChats");
   }
 
   function publishPersonalState(state: PersonalWorkspace) {
@@ -690,7 +691,7 @@ export function App() {
       if (current !== repository || next !== workspace() || target !== folderId()) return;
       const name = next === "Chat" ? workspaceLabel("Chat") :
         personalFolders().find(({ id }) => id === target)?.name ?? t("personalAllChats");
-      setWorkspaceStatus(t("movedTo", { destination: "\u2068" + name + "\u2069" }));
+      setWorkspaceStatus(t("movedTo", { destination: isolateText(name) }));
       conversationTitle?.focus({ preventScroll: true });
     });
   }
@@ -1250,7 +1251,7 @@ export function App() {
       const target = start === "pinned" ? await client.pinnedMessage(chat.id) : start?.message;
       if (revision !== request) return;
       if (start === "pinned" && (!target || typeof target === "string" || !isIndexPost(target))) {
-        throw new Error("Couldn’t load this folder’s index.");
+        throw new InterfaceError("couldnTLoadThisFolderSIndex");
       }
       const targetId = typeof target === "string" ? target : target?.id;
       if (targetId && start === "pinned") {
@@ -1371,7 +1372,7 @@ export function App() {
     try {
       const [chat, section] = await Promise.all([client.chat(origin.channel), client.message(origin.channel, origin.section)]);
       if (request !== linkNavigation || client !== telegram || auth() !== "ready") return;
-      if (!isIndexPost(section)) throw new Error("Index section unavailable.");
+      if (!isIndexPost(section)) throw new InterfaceError("indexSectionUnavailable");
       const target = personalFolderForIndex(origin.folder)?.id ?? allChats;
       if (workspace() !== "Personal") switchWorkspace("Personal", target);
       else if (folderId() !== target) switchFolder(target);
@@ -1464,10 +1465,10 @@ export function App() {
       const ownLink = url.origin === location.origin && url.pathname === location.pathname;
       const target = ownLink ? originalTarget(url.hash) : await client.resolveMessageLink(url.href);
       if (request !== linkNavigation || client !== telegram || auth() !== "ready") return;
-      if (target?.chat !== channel) throw new Error("Index section unavailable.");
+      if (target?.chat !== channel) throw new InterfaceError("indexSectionUnavailable");
       const section = await client.message(channel, target.message);
       if (request !== linkNavigation || client !== telegram || auth() !== "ready") return;
-      if (!isIndexPost(section)) throw new Error("Index section unavailable.");
+      if (!isIndexPost(section)) throw new InterfaceError("indexSectionUnavailable");
       history.pushState(null, "", originalUrl(channel, target.message));
       await openChat(chat, { message: target.message }, false, { folder });
     } catch {
@@ -1608,7 +1609,7 @@ export function App() {
       return;
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") return;
-    if (url.hostname !== "t.me" && url.hostname !== "telegram.org" && !window.confirm(`Open ${url.hostname}?`)) return;
+    if (url.hostname !== "t.me" && url.hostname !== "telegram.org" && !window.confirm(t("openHost", { host: url.hostname }))) return;
     window.open(url.href, "_blank", "noopener,noreferrer");
     void telegram?.clickSponsored(chatId, sponsor.id).catch(() => {});
   }
@@ -1816,7 +1817,7 @@ export function App() {
               </div>
               <Show when={workspace() === "Personal"}>
                 <PersonalSync view={syncView()} chatName={(id) =>
-                  [...personalRows(), ...telegramChats()].find((item) => item.id === id)?.title ?? `Chat ${id}`}
+                  [...personalRows(), ...telegramChats()].find((item) => item.id === id)?.title ?? t("chatId", { id })}
                   destinationName={folderDestinationName} confirm={() => { void confirmFolderSync(); }}
                   retry={() => { void workspaceSync?.sync(); }}
                   resolve={async (id, choice) => { await workspaceSync?.resolve(id, choice); }} />
@@ -1828,7 +1829,7 @@ export function App() {
                         setRemovingFolder(undefined);
                         setFolderEditor({ kind: "create" });
                       }}>{t("createFolder")}</button>
-                    <span>{personalSelection().length === 1 ? t("label1Chat") : `${personalSelection().length} chats`}</span>
+                    <span>{personalSelection().length === 1 ? t("label1Chat") : t("countChats", { count: uiLanguage().formatNumber(personalSelection().length) })}</span>
                   </div>
                   <Show when={personalFolder()?.id} keyed>
                     {(selectedId) => <details class="personal-manage-folder">
@@ -1853,7 +1854,7 @@ export function App() {
                           }}>{t("removeFolder")}</button>
                       </div>
                       <Show when={removingFolder() === selectedId}>
-                        <p>{t("remove")} {personalFolder()?.name}{t("conversationsWillRemainInYourAccount")}</p>
+                        <p>{t("removeNameConversationsWillRemainInYourAccount", { name: isolateText(personalFolder()?.name ?? "") })}</p>
                         <div class="personal-folder-controls">
                           <button class="text-action" type="button" disabled={movePending()}
                             onClick={() => editPersonalFolder("remove")}>{t("removeFolder")}</button>

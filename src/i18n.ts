@@ -116,3 +116,7 @@ export function uiLanguage() {
 export function t(key: TextKey, values?: Readonly<Record<string, string | number>>) {
   return language.t(key, values);
 }
+
+export function isolateText(value: string): string {
+  return "\u2068" + value + "\u2069";
+}
