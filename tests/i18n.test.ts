@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createLanguage, isolateText, verifyCatalog, type LocalePack } from "../src/i18n";
 import { english, type Catalog } from "../src/locales/en";
+import leadingPack from "../src/locales/pack-leading";
 
 const arabic = {
   ...english,
@@ -20,6 +21,13 @@ describe("Language catalog loading", () => {
     assert.equal(verifyCatalog({ ...english, countUnread: "Unread" }), false);
     assert.equal(verifyCatalog({ ...english, countUnread: "{added} unread" }), false);
     assert.equal(verifyCatalog({ ...english, unexpected: "text" }), false);
+  });
+
+  it("loads the complete Simplified Chinese catalog from its production registration", async () => {
+    const language = createLanguage(leadingPack);
+    assert.equal(await language.select("zh-Hans"), true);
+    assert.equal(language.t("language"), "语言");
+    assert.equal(language.t("chooseADestinationForChat", { chat: "Design" }), "为Design选择移动目标。");
   });
 
   it("commits locale and direction together and scopes persistence by account", async () => {
