@@ -5,4 +5,7 @@ const registrations = import.meta.glob<readonly LocalePack[]>(
   { eager: true, import: "default" },
 );
 
-export const localePacks = Object.values(registrations).flat();
+export const localePacks = [
+  ...(registrations["./pack-leading.ts"] ?? []),
+  ...(registrations["./pack-expanded.ts"] ?? []),
+];

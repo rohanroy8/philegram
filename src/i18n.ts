@@ -6,6 +6,7 @@ export interface LocalePack {
   id: string;
   label: string;
   direction: Direction;
+  formatFallback?: string;
   load(): Promise<{ default: Catalog }>;
 }
 
@@ -37,7 +38,7 @@ export function createLanguage(
 ) {
   const registry = new Map(packs.map((pack) => [pack.id, pack]));
   registry.set(fallback.id, fallback);
-  const [active, setActive] = createSignal({ ...fallback, catalog: english as Catalog });
+  const [active, setActive] = createSignal({ ...fallback, catalog: english as Catalog, formattingId: "en" });
   const [loading, setLoading] = createSignal(false);
   const [failed, setFailed] = createSignal<string>();
   let account: string | undefined;
@@ -48,7 +49,8 @@ export function createLanguage(
       options.documentElement.lang = pack.id;
       options.documentElement.dir = pack.direction;
     }
-    setActive({ ...pack, catalog });
+    const formattingId = Intl.DateTimeFormat.supportedLocalesOf([pack.id, pack.formatFallback ?? "en"])[0] ?? "en";
+    setActive({ ...pack, catalog, formattingId });
   }
 
   function storageKey(id: string) {
@@ -91,12 +93,13 @@ export function createLanguage(
   return {
     packs: [fallback, ...packs.filter((pack) => pack.id !== fallback.id)],
     active, loading, failed, select, scope,
+    formatLocale: () => active().formattingId,
     t(key: TextKey, values: Readonly<Record<string, string | number>> = {}): string {
       return active().catalog[key].replace(/\{([a-z][a-z0-9]*)\}/gi, (token, name: string) =>
         Object.hasOwn(values, name) ? String(values[name]) : token);
     },
     formatNumber(value: number, options?: Intl.NumberFormatOptions) {
-      return new Intl.NumberFormat(active().id, options).format(value);
+      return new Intl.NumberFormat(active().formattingId, options).format(value);
     },
   };
 }

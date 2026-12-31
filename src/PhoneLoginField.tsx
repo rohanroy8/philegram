@@ -10,7 +10,7 @@ export function PhoneLoginField(props: {
   busy: boolean;
   error: boolean;
 }) {
-  const countries = createMemo(() => phoneCountries(uiLanguage().active().id));
+  const countries = createMemo(() => phoneCountries(uiLanguage().formatLocale()));
   const [open, setOpen] = createSignal(false);
   const [query, setQuery] = createSignal("");
   const [highlight, setHighlight] = createSignal(0);

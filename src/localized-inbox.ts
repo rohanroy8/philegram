@@ -20,11 +20,11 @@ export function folderLabel(folder: Folder) {
   return folder.name;
 }
 
-export const messageTime = (timestamp: number) => formatMessageTime(timestamp, uiLanguage().active().id);
-export const messageDay = (timestamp: number) => formatMessageDay(timestamp, uiLanguage().active().id, t("today"));
-export const chatTime = (timestamp: number) => formatChatTime(timestamp, uiLanguage().active().id);
+export const messageTime = (timestamp: number) => formatMessageTime(timestamp, uiLanguage().formatLocale());
+export const messageDay = (timestamp: number) => formatMessageDay(timestamp, uiLanguage().formatLocale(), t("today"));
+export const chatTime = (timestamp: number) => formatChatTime(timestamp, uiLanguage().formatLocale());
 
 export function fileSize(size: number, unit: FileSizeUnit, knownZero = false) {
   if (!Number.isFinite(size) || size < 0 || (!size && !knownZero)) return t("sizeUnavailable");
-  return formatFileSize(size, unit, knownZero, uiLanguage().active().id);
+  return formatFileSize(size, unit, knownZero, uiLanguage().formatLocale());
 }

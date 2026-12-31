@@ -368,7 +368,7 @@ export function AccountMenu(props: {
             <div>
               <strong>{device.device_model}</strong>
               <p>{device.application_name} {device.application_version}</p>
-              <p>{[device.location, device.is_current ? t("thisDevice") : new Date(device.last_active_date * 1000).toLocaleString(uiLanguage().active().id)].filter(Boolean).join(" · ")}</p>
+              <p>{[device.location, device.is_current ? t("thisDevice") : new Date(device.last_active_date * 1000).toLocaleString(uiLanguage().formatLocale())].filter(Boolean).join(" · ")}</p>
             </div>
             <Show when={!device.is_current}>
               <button type="button" class="account-chip danger" disabled={Boolean(terminatingId())}
