@@ -53,12 +53,12 @@ The commands run from the repository root. The behavior-specific tests named in 
 | 03-11-01 | 10 | D-18 | T-03-11 | Publish a complete Mandarin Chinese catalog and exercise language switching | `npm test && npm run check` | Passed locally |
 | 03-11-02 | 10 | D-18 | T-03-11 | Provide Hindi, Spanish, Modern Standard Arabic, French and Bengali | `npm test && npm run check` | Passed locally |
 | 03-11-03 | 10 | D-18 | T-03-11 | Provide Portuguese, Indonesian, Urdu and Russian | `npm test && npm run check` | Passed locally |
-| 03-12-01 | 10 | D-18 | T-03-12 | Publish German and begin testing the second locale pack | `npm test && npm run check` | Pending |
-| 03-12-02 | 10 | D-18 | T-03-12 | Translate Japanese, Nigerian Pidgin, Egyptian Arabic and Marathi | `npm test && npm run check` | Pending |
-| 03-12-03 | 10 | D-18 | T-03-12 | Translate Vietnamese, Telugu, Swahili and Hausa and register the full pack | `npm test && npm run check` | Pending |
-| 03-13-01 | 11 | PERS-01–04, D-07–19 | T-03-13 | Verify the complete roster through the real Language screen | `npm test && npm run check` | Pending |
-| 03-13-02 | 11 | PERS-01–04, D-07–19 | T-03-13 | Define Cloudflare local and preview sync configuration | `npm test && npm run check` and `npm run build` | Pending |
-| 03-13-03 | 11 | PERS-01–04, D-07–19 | T-03-13 | Verify real Telegram confirmation, folder and index flows, account isolation and UI on an authorized preview | Blocking human verification with redacted preview evidence | Pending |
+| 03-12-01 | 10 | D-18 | T-03-12 | Publish German and begin testing the second locale pack | `npm test && npm run check` | Passed locally |
+| 03-12-02 | 10 | D-18 | T-03-12 | Translate Japanese, Nigerian Pidgin, Egyptian Arabic and Marathi | `npm test && npm run check` | Passed locally |
+| 03-12-03 | 10 | D-18 | T-03-12 | Translate Vietnamese, Telugu, Swahili and Hausa and register the full pack | `npm test && npm run check` | Passed locally |
+| 03-13-01 | 11 | PERS-01–04, D-07–19 | T-03-13 | Verify the complete roster through the real Language screen | `npm test && npm run check` | Passed locally |
+| 03-13-02 | 11 | PERS-01–04, D-07–19 | T-03-13 | Define Cloudflare local and preview sync configuration | `npm test && npm run check` and `npm run build` | Passed locally |
+| 03-13-03 | 11 | PERS-01–04, D-07–19 | T-03-13 | Verify real Telegram confirmation, folder and index flows, account isolation and UI on an authorized preview | Blocking human verification with redacted preview evidence | Blocked on authorized preview and test accounts |
 
 ## Wave 0 Requirements
 
@@ -92,6 +92,12 @@ Before applying the design, verify that the approved `logo.png`, `ideas/2.1.webp
 Simplified Chinese passed key and placeholder parity. Chromium verified keyboard selection in the normal Language page, setting persistence after reload, translated workspace and theme controls, original chat names, and layout at 280 CSS pixels. The full suite passed 68 tests.
 
 All ten leading catalogs passed key and placeholder parity and real language selection in Chromium. Arabic and Urdu rendered right-to-left at 1280, 390 and 280 CSS pixels with the workspace switch at the physical top right. Dates and numbers use the selected locale. Live sign-in and linguistic acceptance remain pending on preview.
+
+All nine expanded catalogs passed parity and selection through the same Language page. The final browser run covered all 20 choices, including Latin-script Hausa and Egyptian Arabic. It exercised real labels, document language and direction, persisted selections, and narrow RTL layout using mock data.
+
+## Local Pages Verification
+
+Wrangler 4.177.0 compiled repository-root Functions for `/api/sync/*` and applied both D1 migrations locally. The HTTPS loopback check confirmed the session, origin and account-header error paths return no-store responses. The 72-test suite and Vite build passed. Find the remaining live checks in [the preview checkpoint](03-13-CHECKPOINT.md).
 
 ## Manual-Only Verifications
 
