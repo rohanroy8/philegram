@@ -63,14 +63,14 @@ Plans:
 7. Capture reference screenshots of Telegram settings to identify useful settings and flows. Implement the selected settings in Philegram's own visual design.
 8. Identify and address usability issues in the client, then verify the updated flows on desktop and mobile.
 
-**Plans:** 0/13 plans complete
+**Plans:** 2/13 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 03-01: Local Personal folders and direct moves
+- [x] 03-01: Local Personal folders and direct moves
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 03-02: Private index migration and continuity
+- [x] 03-02: Private index migration and continuity
 - [ ] 03-03: Verified Telegram confirmation and sync sessions
 
 **Wave 3** *(blocked on Wave 2 completion)*
@@ -107,4 +107,4 @@ Plans:
 | --- | --- | --- | --- |
 | 1. Chat and Personal workspaces | 1/1 | Complete | 2026-12-30 |
 | 2. Personal folder indexes | 2/2 | Complete | 2026-12-30 |
-| 3. Synced Philegram Personal folders | 0/13 | Planned | — |
+| 3. Synced Philegram Personal folders | 0/13 | In Progress | — |
