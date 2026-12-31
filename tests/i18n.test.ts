@@ -23,11 +23,18 @@ describe("Language catalog loading", () => {
     assert.equal(verifyCatalog({ ...english, unexpected: "text" }), false);
   });
 
-  it("loads the complete Simplified Chinese catalog from its production registration", async () => {
+  it("loads every registered leading catalog and checks representative translated text", async () => {
     const language = createLanguage(leadingPack);
+    for (const pack of leadingPack) {
+      assert.equal(await language.select(pack.id), true, pack.id);
+      assert.equal(language.active().direction, pack.direction);
+    }
     assert.equal(await language.select("zh-Hans"), true);
     assert.equal(language.t("language"), "语言");
     assert.equal(language.t("chooseADestinationForChat", { chat: "Design" }), "为Design选择移动目标。");
+    assert.equal(await language.select("es"), true);
+    assert.equal(language.t("language"), "Idioma");
+    assert.equal(language.t("movedTo", { destination: "Design" }), "Movido a Design.");
   });
 
   it("commits locale and direction together and scopes persistence by account", async () => {
