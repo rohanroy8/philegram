@@ -1,7 +1,52 @@
 export type ChatKind = "Direct chat" | "Group" | "Channel";
 
 export const allChats = "all";
+export const archiveChats = "archive";
 export interface Folder { id: string; name: string }
+export type FolderPosition = "left" | "top";
+export type FolderLabelMode = "always" | "active" | "icons";
+export type FolderBadgeMode = "off" | "unread" | "unmuted" | "total";
+export interface FolderAppearance {
+  position: FolderPosition;
+  labels: FolderLabelMode;
+  badgeMode: FolderBadgeMode;
+  archiveAsFolder: boolean;
+}
+export interface FolderUnreadCounts {
+  total: number;
+  unread: number;
+  unreadUnmuted: number;
+  markedUnread: number;
+  markedUnreadUnmuted: number;
+}
+export interface TelegramFolderFlags {
+  excludeMuted: boolean;
+  excludeRead: boolean;
+  excludeArchived: boolean;
+  includeContacts: boolean;
+  includeNonContacts: boolean;
+  includeBots: boolean;
+  includeGroups: boolean;
+  includeChannels: boolean;
+}
+export interface TelegramFolderDetails {
+  id: string;
+  name: string;
+  colorId?: number;
+  iconName?: string;
+  isShareable?: boolean;
+  flags: TelegramFolderFlags;
+  includedCount: number;
+  excludedCount: number;
+  pinnedCount: number;
+}
+export interface RecommendedTelegramFolder {
+  key: string;
+  name: string;
+  description: string;
+  isPersonalName: boolean;
+  flags: TelegramFolderFlags;
+}
 export type FileKind = "Documents" | "Photos" | "Videos" | "Audio";
 export interface PreviewImage {
   id: number;

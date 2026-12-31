@@ -1,14 +1,15 @@
 import { For, Show, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
 import {
-  allChats, chatTime, messageDay, messageTime, stripEmoji,
-  type Attachment, type Chat, type FileKind, type Folder, type Message,
+  allChats, archiveChats, chatTime, messageDay, messageTime, stripEmoji,
+  type Attachment, type Chat, type FileKind, type Folder, type FolderAppearance, type FolderUnreadCounts, type Message,
 } from "./inbox";
 import {
-  Telegram, errorText, loadTdWeb, type Account, type AuthStep, type MessageChange, type SponsoredMessage, type SponsoredMessages,
+  Telegram, badgeCountForMode, errorText, loadTdWeb, type Account, type AuthStep, type MessageChange, type SponsoredMessage, type SponsoredMessages,
 } from "./telegram";
 
 import { emptyIndex, FolderIndex, isIndexPost, originalTarget, originalUrl } from "./folder-index";
 import { AccountMenu, readPreferences, type AccountPage } from "./AccountMenu";
+import { defaultFolderAppearance, readFolderAppearance, type PersonalFolderActions } from "./FolderSettings";
 import { Avatar, InlineImage, PhotoMessage } from "./InlineImage";
 import { ChatDetails, PersonalFolderNameForm } from "./ChatDetails";
 import { ChatFind, fileKinds, fileSize } from "./ChatFind";
@@ -138,6 +139,8 @@ export function App() {
   const [listError, setListError] = createSignal("");
   const [chatLoadError, setChatLoadError] = createSignal("");
   const [folders, setFolders] = createSignal<Folder[]>([]);
+  const [folderCounts, setFolderCounts] = createSignal<Record<string, FolderUnreadCounts>>({});
+  const [folderAppearance, setFolderAppearance] = createSignal<FolderAppearance>({ ...defaultFolderAppearance });
   const [workspace, setWorkspace] = createSignal<Workspace>("Chat");
   const [personalState, setPersonalState] = createSignal<PersonalWorkspace>();
   const [syncView, setSyncView] = createSignal<SyncView>({ status: "local", conflicts: [] });
@@ -327,8 +330,34 @@ export function App() {
     };
   });
 
-  const workspaceFolders = createMemo<(PersonalFolder | TelegramFolder)[]>(() => workspace() === "Personal"
-    ? personalFolders() : folders().map((item) => ({ ...item, kind: "telegram" as const })));
+  const workspaceFolders = createMemo<(PersonalFolder | TelegramFolder)[]>(() => {
+    if (workspace() === "Personal") return personalFolders();
+    const list: TelegramFolder[] = folders().map((item) => ({ ...item, kind: "telegram" as const }));
+    if (folderAppearance().archiveAsFolder) {
+      list.push({ id: archiveChats, name: "Archive", kind: "telegram" as const });
+    }
+    return list;
+  });
+  function folderBadge(id: string): number | undefined {
+    const mode = folderAppearance().badgeMode;
+    if (mode === "off") return undefined;
+    if (workspace() === "Chat") return badgeCountForMode(folderCounts()[id], mode);
+    const state = personalState();
+    if (!state) return undefined;
+    const ids = personalChatIds(state, id === allChats ? undefined : id);
+    if (mode === "total") return ids.length;
+    if (mode === "unmuted") return undefined;
+    const known = new Map([...personalRows(), ...telegramChats()].map((chat) => [chat.id, chat]));
+    if (ids.some((chatId) => !known.has(chatId))) return undefined;
+    const unread = ids.filter((chatId) => (known.get(chatId)?.unread ?? 0) > 0).length;
+    return unread > 0 ? unread : undefined;
+  }
+  function updateFolderAppearance(next: FolderAppearance) {
+    setFolderAppearance(next);
+    if (!next.archiveAsFolder && workspace() === "Chat" && folderId() === archiveChats) {
+      switchFolder(allChats);
+    }
+  }
   const folder = createMemo(() => workspaceFolders().find((item) => item.id === folderId()));
   const personalFolder = () => {
     const selected = folder();
@@ -589,6 +618,29 @@ export function App() {
     }, onError).then(() => saved);
   }
 
+  const personalFolderActions: PersonalFolderActions = {
+    create: async (name) => {
+      let ok = false;
+      await savePersonal((current) => current.create(name), () => { ok = true; }, () => {});
+      return ok;
+    },
+    rename: async (id, name) => {
+      let ok = false;
+      await savePersonal((current) => current.rename(id, name), () => { ok = true; }, () => {});
+      return ok;
+    },
+    reorder: async (id, direction) => {
+      let ok = false;
+      await savePersonal((current) => current.reorder(id, direction), () => { ok = true; }, () => {});
+      return ok;
+    },
+    remove: async (id) => {
+      let ok = false;
+      await savePersonal((current) => current.remove(id), () => { ok = true; }, () => {});
+      return ok;
+    },
+  };
+
   function editPersonalFolder(direction: -1 | 1 | "remove") {
     const current = personalFolder();
     if (!current) return;
@@ -615,6 +667,8 @@ export function App() {
     indexing?.stop();
     indexing = undefined;
     setFolders([]);
+    setFolderCounts({});
+    setFolderAppearance({ ...defaultFolderAppearance });
     setFolderId(allChats);
     setFolderPicker(false);
     setIndexView({ kind: "checking" });
@@ -682,6 +736,8 @@ export function App() {
           accountId = id;
           loadWorkspaces();
           setPreferences(readPreferences(id));
+          setFolderAppearance(readFolderAppearance(id));
+          setFolderCounts({});
           indexing?.stop();
           const client = telegram;
           if (client) indexing = new FolderIndex(client, id, (pending, error) => {
@@ -714,12 +770,13 @@ export function App() {
           setFolders(list);
           if (auth() !== "ready") return;
           if (first) restoreFolder(list);
-          else if (chatFolderSelection !== allChats && !list.some(({ id }) => id === chatFolderSelection)) {
+          else if (chatFolderSelection !== allChats && chatFolderSelection !== archiveChats && !list.some(({ id }) => id === chatFolderSelection)) {
             chatFolderSelection = list[0]?.id ?? allChats;
             if (workspace() === "Chat") switchFolder(chatFolderSelection);
           }
           if (first) void loadWorkspaces();
         },
+        folderCounts: (counts) => setFolderCounts(counts),
         connection: (state) => {
           setConnection(state);
           syncConnectionNotice(state, offline());
@@ -793,7 +850,8 @@ export function App() {
     let saved: string | null = null;
     try { saved = localStorage.getItem(`philegram.folder.${accountId}`); } catch { /* Use the first folder. */ }
     const first = available[0]?.id;
-    const id = saved && (saved === allChats || available.some(({ id }) => id === saved)) ? saved : first ?? allChats;
+    const id = saved && (saved === allChats || (saved === archiveChats && folderAppearance().archiveAsFolder) ||
+      available.some(({ id }) => id === saved)) ? saved : first ?? allChats;
     if (workspace() === "Chat") switchFolder(id, false);
     else chatFolderSelection = id;
   }
@@ -1544,7 +1602,12 @@ export function App() {
           </div>
         </main><p class="signin-note">Your Telegram session stays stored locally in this browser.</p></div>
       }>
-        <main class={{ workspace: true, "workspace--conversation": mobileOpen(), "workspace--details": wideWorkspace() && Boolean(detailsChat()) }}>
+        <main class={{
+          workspace: true,
+          "workspace--conversation": mobileOpen(),
+          "workspace--details": wideWorkspace() && Boolean(detailsChat()),
+          "workspace--folders-top": folderAppearance().position === "top",
+        }}>
           <p class="sr-only" role="status">{workspaceStatus()}</p>
           <Show when={connectionNotice()}>
             {(label) => (
@@ -1557,6 +1620,9 @@ export function App() {
           <Show when={accountPage()}>
             {(page) => <AccountMenu client={telegram!} account={account()} page={page()} preferences={preferences()}
               connection={connection()} update={setPreferences} busy={loginBusy()}
+              folderAppearance={folderAppearance()} updateFolderAppearance={updateFolderAppearance}
+              telegramFolders={folders()} personalFolders={personalFolders()}
+              personalFolderActions={personalFolderActions}
               close={() => setAccountPage(undefined)}
               signOut={() => { setAccountPage(undefined); void signOut(); }} />}
           </Show>
@@ -1565,12 +1631,19 @@ export function App() {
               <button type="button" class="brand-mark" aria-label="Open menu" title="Menu"
                 onClick={() => setAccountPage("Menu")}><img src={brandImage} width="26" height="26" alt="" /></button>
             </div>
-            <nav class="rail-folders" aria-label={workspace() === "Chat" ? "Telegram folders" : "Personal folders"}>
+            <nav class={{
+              "rail-folders": true,
+              "rail-folders--active-labels": folderAppearance().labels === "active",
+              "rail-folders--icons-only": folderAppearance().labels === "icons",
+            }} aria-label={workspace() === "Chat" ? "Telegram folders" : "Personal folders"}>
               <For each={[{ id: allChats, name: "All Chats" }, ...workspaceFolders()]} keyed={(item) => item.id}>
                 {(item) => <button class="rail-folder" type="button" aria-current={item().id === folderId() ? "true" : undefined}
-                  title={item().name} onClick={() => switchFolder(item().id)}>
-                  <span class={item().id === allChats ? "icon icon--layers" : "icon icon--folder"} aria-hidden="true" />
-                  <span>{item().name}</span>
+                  aria-label={item().name} title={item().name} onClick={() => switchFolder(item().id)}>
+                  <span class={item().id === allChats ? "icon icon--layers" : item().id === archiveChats ? "icon icon--archive" : "icon icon--folder"} aria-hidden="true" />
+                  <span class="rail-folder-label">{item().name}</span>
+                  <Show when={folderBadge(item().id) !== undefined}>
+                    <span class="rail-folder-badge">{folderBadge(item().id)}</span>
+                  </Show>
                 </button>}
               </For>
             </nav>
@@ -1607,7 +1680,12 @@ export function App() {
                         onClick={() => {
                           switchFolder(item().id);
                           folderTrigger?.focus();
-                        }}>{item().name}</button></li>}
+                        }}>
+                        <span>{item().name}</span>
+                        <Show when={folderBadge(item().id) !== undefined}>
+                          <span class="folder-option-badge">{folderBadge(item().id)}</span>
+                        </Show>
+                      </button></li>}
                     </For>
                   </ul>
                 </Show>

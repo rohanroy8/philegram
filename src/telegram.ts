@@ -1,4 +1,9 @@
-import { allChats,  stripEmoji, type Attachment, type AvatarPhoto, type Chat, type ChatKind, type FileKind, type Folder, type LinkPreview, type Message, type MessageLink, type PreviewImage } from "./inbox";
+import {
+  allChats, archiveChats, stripEmoji,
+  type Attachment, type AvatarPhoto, type Chat, type ChatKind, type FileKind, type Folder,
+  type FolderBadgeMode, type FolderUnreadCounts, type LinkPreview, type Message, type MessageLink,
+  type PreviewImage, type RecommendedTelegramFolder, type TelegramFolderDetails, type TelegramFolderFlags,
+} from "./inbox";
 
 type TdObject = { "@type": string };
 type TdQuery = TdObject & Record<string, unknown>;
@@ -28,7 +33,32 @@ type TdContent = TdObject & {
   audio?: TdMedia & { audio: TdFile };
 };
 type TdList = TdObject & { chat_folder_id?: number };
-type TdFolder = { id: number; name: { text: TdText } };
+type TdFolder = {
+  id: number;
+  name: { text: TdText; animate_custom_emoji?: boolean };
+  icon?: { name: string };
+  color_id?: number;
+  is_shareable?: boolean;
+  has_my_invite_links?: boolean;
+};
+type TdChatFolder = {
+  "@type": "chatFolder";
+  name: { "@type": "chatFolderName"; text: TdText; animate_custom_emoji?: boolean };
+  icon?: { "@type": "chatFolderIcon"; name: string };
+  color_id?: number;
+  is_shareable?: boolean;
+  pinned_chat_ids: number[];
+  included_chat_ids: number[];
+  excluded_chat_ids: number[];
+  exclude_muted: boolean;
+  exclude_read: boolean;
+  exclude_archived: boolean;
+  include_contacts: boolean;
+  include_non_contacts: boolean;
+  include_bots: boolean;
+  include_groups: boolean;
+  include_channels: boolean;
+};
 type TdSupergroup = TdObject & {
   id: number;
   status: TdObject & { rights?: { can_post_messages?: boolean } };
@@ -126,6 +156,12 @@ type TdUpdate = TdObject & {
   file?: TdFile;
   error?: TdError;
   chat_folders?: TdFolder[];
+  main_chat_list_position?: number;
+  chat_list?: TdList;
+  total_count?: number;
+  unread_unmuted_count?: number;
+  marked_as_unread_count?: number;
+  marked_as_unread_unmuted_count?: number;
   supergroup?: TdSupergroup;
 };
 type TdClient = { send(query: TdQuery): Promise<TdObject> };
@@ -159,6 +195,7 @@ interface Callbacks {
   auth: (step: AuthStep, hint?: string) => void;
   account: (account: Account) => void;
   folders: (folders: Folder[]) => void;
+  folderCounts?: (counts: Record<string, FolderUnreadCounts>) => void;
   chats: (chats: Chat[]) => void;
   connection: (state: string) => void;
   message: (change: MessageChange) => void;
@@ -175,9 +212,151 @@ const searchFilters: Record<SearchFilter, string> = {
   Links: "searchMessagesFilterUrl",
 };
 
+export function isTelegramFolderId(id: string): boolean {
+  return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id));
+}
+
+function requireTelegramFolderId(id: string): number {
+  if (!isTelegramFolderId(id)) {
+    throw new Error("This folder is managed locally in Philegram, not in Telegram.");
+  }
+  return Number(id);
+}
+
+export function folderListKey(list: TdList): string | undefined {
+  if (list["@type"] === "chatListMain") return allChats;
+  if (list["@type"] === "chatListArchive") return archiveChats;
+  if (list["@type"] === "chatListFolder" && typeof list.chat_folder_id === "number" && list.chat_folder_id > 0) {
+    return String(list.chat_folder_id);
+  }
+  return undefined;
+}
+
+export function badgeCountForMode(counts: FolderUnreadCounts | undefined, mode: FolderBadgeMode): number | undefined {
+  if (!counts || mode === "off") return undefined;
+  if (mode === "total") return counts.total;
+  const value = mode === "unread" ? counts.unread + counts.markedUnread : counts.unreadUnmuted + counts.markedUnreadUnmuted;
+  return value > 0 ? value : undefined;
+}
+
+export const defaultTelegramFolderFlags: TelegramFolderFlags = {
+  excludeMuted: false,
+  excludeRead: false,
+  excludeArchived: true,
+  includeContacts: true,
+  includeNonContacts: true,
+  includeBots: true,
+  includeGroups: true,
+  includeChannels: true,
+};
+
+function readFolderFlags(folder: TdChatFolder): TelegramFolderFlags {
+  return {
+    excludeMuted: Boolean(folder.exclude_muted),
+    excludeRead: Boolean(folder.exclude_read),
+    excludeArchived: Boolean(folder.exclude_archived),
+    includeContacts: Boolean(folder.include_contacts),
+    includeNonContacts: Boolean(folder.include_non_contacts),
+    includeBots: Boolean(folder.include_bots),
+    includeGroups: Boolean(folder.include_groups),
+    includeChannels: Boolean(folder.include_channels),
+  };
+}
+
+export function buildTelegramFolderPayload(
+  existing: TdChatFolder | undefined,
+  patch: { name?: string; flags?: Partial<TelegramFolderFlags> },
+): TdChatFolder {
+  const base: TdChatFolder = existing
+    ? {
+        ...existing,
+        "@type": "chatFolder",
+        name: { ...existing.name, "@type": "chatFolderName", text: { ...existing.name.text } },
+        icon: existing.icon ? { ...existing.icon, "@type": "chatFolderIcon" } : undefined,
+        pinned_chat_ids: [...(existing.pinned_chat_ids ?? [])],
+        included_chat_ids: [...(existing.included_chat_ids ?? [])],
+        excluded_chat_ids: [...(existing.excluded_chat_ids ?? [])],
+      }
+    : {
+        "@type": "chatFolder",
+        name: { "@type": "chatFolderName", text: formattedText(""), animate_custom_emoji: false },
+        pinned_chat_ids: [],
+        included_chat_ids: [],
+        excluded_chat_ids: [],
+        exclude_muted: defaultTelegramFolderFlags.excludeMuted,
+        exclude_read: defaultTelegramFolderFlags.excludeRead,
+        exclude_archived: defaultTelegramFolderFlags.excludeArchived,
+        include_contacts: defaultTelegramFolderFlags.includeContacts,
+        include_non_contacts: defaultTelegramFolderFlags.includeNonContacts,
+        include_bots: defaultTelegramFolderFlags.includeBots,
+        include_groups: defaultTelegramFolderFlags.includeGroups,
+        include_channels: defaultTelegramFolderFlags.includeChannels,
+      };
+  if (patch.name !== undefined) {
+    const trimmed = patch.name.trim();
+    if (!trimmed) throw new Error("Enter a folder name.");
+    const currentText = base.name.text.text;
+    if (trimmed !== currentText) {
+      base.name = {
+        ...base.name,
+        "@type": "chatFolderName",
+        text: formattedText(trimmed),
+      };
+    }
+  }
+  if (patch.flags) {
+    const f = patch.flags;
+    if (f.excludeMuted !== undefined) base.exclude_muted = f.excludeMuted;
+    if (f.excludeRead !== undefined) base.exclude_read = f.excludeRead;
+    if (f.excludeArchived !== undefined) base.exclude_archived = f.excludeArchived;
+    if (f.includeContacts !== undefined) base.include_contacts = f.includeContacts;
+    if (f.includeNonContacts !== undefined) base.include_non_contacts = f.includeNonContacts;
+    if (f.includeBots !== undefined) base.include_bots = f.includeBots;
+    if (f.includeGroups !== undefined) base.include_groups = f.includeGroups;
+    if (f.includeChannels !== undefined) base.include_channels = f.includeChannels;
+  }
+  return base;
+}
+
+export function buildDeleteTelegramFolderQuery(id: string) {
+  return {
+    "@type": "deleteChatFolder",
+    chat_folder_id: requireTelegramFolderId(id),
+    leave_chat_ids: [] as number[],
+  };
+}
+
+export function buildReorderTelegramFoldersQuery(ids: readonly string[], mainChatListPosition: number) {
+  const numeric = ids.map(requireTelegramFolderId);
+  return {
+    "@type": "reorderChatFolders",
+    chat_folder_ids: numeric,
+    main_chat_list_position: Math.max(0, Math.min(numeric.length, Math.trunc(mainChatListPosition))),
+  };
+}
+
+export function normalizeRecommendedFolders(
+  items: ReadonlyArray<{ folder: TdChatFolder; description?: string }>,
+): Array<{ meta: RecommendedTelegramFolder; raw: TdChatFolder }> {
+  return items.map((item, index) => {
+    const name = stripEmoji(item.folder.name?.text?.text ?? "").trim() || "Folder";
+    return {
+      meta: {
+        key: `rec-${index}-${name.toLowerCase()}`,
+        name,
+        description: item.description ?? "",
+        isPersonalName: name.toLocaleLowerCase() === "personal",
+        flags: readFolderFlags(item.folder),
+      },
+      raw: item.folder,
+    };
+  });
+}
+
 function chatList(folder: string): TdList {
-  return folder === allChats ? { "@type": "chatListMain" } :
-    { "@type": "chatListFolder", chat_folder_id: Number(folder) };
+  if (folder === allChats) return { "@type": "chatListMain" };
+  if (folder === archiveChats) return { "@type": "chatListArchive" };
+  return { "@type": "chatListFolder", chat_folder_id: Number(folder) };
 }
 
 function formattedText(text: string, links: MessageLink[] = []) {
@@ -367,6 +546,9 @@ export class Telegram {
   private readonly sendUpdates = new Map<string, { message: TdMessage; error?: TdError }>();
   private readonly downloads = new Map<number, Promise<Blob>>();
   private readonly uploadObservers = new Map<number, (file: TdFile) => void>();
+  private readonly folderCountsMap = new Map<string, FolderUnreadCounts>();
+  private readonly recommendedCache = new Map<string, TdChatFolder>();
+  private mainChatListPosition = 0;
   private folder = allChats;
   private chatEmitTimer: ReturnType<typeof setTimeout> | undefined;
   private renderedChats: Chat[] = [];
@@ -626,6 +808,65 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
     await this.send({ "@type": "terminateAllOtherSessions" });
   }
 
+  folderCount(id: string): FolderUnreadCounts | undefined {
+    return this.folderCountsMap.get(id);
+  }
+
+  async folderDetails(id: string): Promise<TelegramFolderDetails> {
+    const folderId = requireTelegramFolderId(id);
+    const raw = await this.send<TdChatFolder>({ "@type": "getChatFolder", chat_folder_id: folderId });
+    return {
+      id,
+      name: stripEmoji(raw.name?.text?.text ?? "").trim() || raw.name?.text?.text || "",
+      colorId: raw.color_id,
+      iconName: raw.icon?.name,
+      isShareable: raw.is_shareable,
+      flags: readFolderFlags(raw),
+      includedCount: raw.included_chat_ids?.length ?? 0,
+      excludedCount: raw.excluded_chat_ids?.length ?? 0,
+      pinnedCount: raw.pinned_chat_ids?.length ?? 0,
+    };
+  }
+
+  async createTelegramFolder(input: { name: string; flags?: Partial<TelegramFolderFlags> }): Promise<Folder> {
+    const folder = buildTelegramFolderPayload(undefined, input);
+    const info = await this.send<TdObject & TdFolder>({ "@type": "createChatFolder", folder });
+    return { id: String(info.id), name: stripEmoji(info.name?.text?.text ?? "") || input.name.trim() };
+  }
+
+  async editTelegramFolder(id: string, patch: { name?: string; flags?: Partial<TelegramFolderFlags> }): Promise<Folder> {
+    const folderId = requireTelegramFolderId(id);
+    const existing = await this.send<TdChatFolder>({ "@type": "getChatFolder", chat_folder_id: folderId });
+    const folder = buildTelegramFolderPayload(existing, patch);
+    const info = await this.send<TdObject & TdFolder>({ "@type": "editChatFolder", chat_folder_id: folderId, folder });
+    return { id: String(info.id), name: stripEmoji(info.name?.text?.text ?? "") || folder.name.text.text };
+  }
+
+  async deleteTelegramFolder(id: string) {
+    await this.send(buildDeleteTelegramFolderQuery(id));
+  }
+
+  async reorderTelegramFolders(ids: readonly string[]) {
+    await this.send(buildReorderTelegramFoldersQuery(ids, this.mainChatListPosition));
+  }
+
+  async recommendedTelegramFolders(): Promise<RecommendedTelegramFolder[]> {
+    const result = await this.send<TdObject & {
+      chat_folders?: Array<{ folder: TdChatFolder; description?: string }>;
+    }>({ "@type": "getRecommendedChatFolders" });
+    this.recommendedCache.clear();
+    const normalized = normalizeRecommendedFolders(result.chat_folders ?? []);
+    for (const entry of normalized) this.recommendedCache.set(entry.meta.key, entry.raw);
+    return normalized.map((entry) => entry.meta);
+  }
+
+  async addRecommendedTelegramFolder(key: string): Promise<Folder> {
+    const raw = this.recommendedCache.get(key);
+    if (!raw) throw new Error("This recommendation is no longer available. Refresh and try again.");
+    const folder = buildTelegramFolderPayload(raw, {});
+    const info = await this.send<TdObject & TdFolder>({ "@type": "createChatFolder", folder });
+    return { id: String(info.id), name: stripEmoji(info.name?.text?.text ?? "") || raw.name.text.text };
+  }
 
   async signOut() {
     await this.send({ "@type": "logOut" });
@@ -822,16 +1063,15 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
   }
 
   private async loadIndexChatLists() {
-    const archive = "archive";
     for (let page = 0; page < 12; page += 1) {
       if (this.disposed || !this.signedIn) throw new Error("The Telegram session changed.");
-      if (this.complete.has(allChats) && this.complete.has(archive)) return;
+      if (this.complete.has(allChats) && this.complete.has(archiveChats)) return;
       await Promise.all([
         this.loadChatList(allChats, chatList(allChats), 100),
-        this.loadChatList(archive, { "@type": "chatListArchive" }, 100),
+        this.loadChatList(archiveChats, { "@type": "chatListArchive" }, 100),
       ]);
     }
-    if (!this.complete.has(allChats) || !this.complete.has(archive)) {
+    if (!this.complete.has(allChats) || !this.complete.has(archiveChats)) {
       throw new Error("Telegram is still loading chats. Retry to continue checking for the index.");
     }
   }
@@ -1071,9 +1311,27 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
         if (update.file) this.uploadObservers.get(update.file.id)?.(update.file);
         return;
       case "updateChatFolders":
+        if (typeof update.main_chat_list_position === "number" && Number.isInteger(update.main_chat_list_position)) {
+          this.mainChatListPosition = update.main_chat_list_position;
+        }
         this.callbacks.folders((update.chat_folders ?? []).map((folder) => ({
           id: String(folder.id), name: stripEmoji(folder.name.text.text),
         })));
+        return;
+      case "updateUnreadChatCount":
+        if (update.chat_list) {
+          const key = folderListKey(update.chat_list);
+          if (key) {
+            this.folderCountsMap.set(key, {
+              total: Number(update.total_count ?? 0),
+              unread: Number(update.unread_count ?? 0),
+              unreadUnmuted: Number(update.unread_unmuted_count ?? 0),
+              markedUnread: Number(update.marked_as_unread_count ?? 0),
+              markedUnreadUnmuted: Number(update.marked_as_unread_unmuted_count ?? 0),
+            });
+            this.callbacks.folderCounts?.(Object.fromEntries(this.folderCountsMap));
+          }
+        }
         return;
       case "updateSupergroup":
         if (update.supergroup) this.supergroups.set(update.supergroup.id, update.supergroup);

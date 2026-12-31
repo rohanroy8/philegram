@@ -13,6 +13,9 @@ import {
   type Telegram,
 } from "./telegram";
 import { Avatar } from "./InlineImage";
+import { FolderSettings, type PersonalFolderActions } from "./FolderSettings";
+import type { Folder, FolderAppearance } from "./inbox";
+import type { PersonalFolder } from "./workspaces";
 
 const settings = {
   inlineImages: "Load inline images",
@@ -66,11 +69,16 @@ export function AccountMenu(props: {
   connection: string;
   preferences: Preferences;
   update(preferences: Preferences): void;
+  folderAppearance: FolderAppearance;
+  updateFolderAppearance(next: FolderAppearance): void;
+  telegramFolders: readonly Folder[];
+  personalFolders: readonly PersonalFolder[];
+  personalFolderActions: PersonalFolderActions;
   close(): void;
   signOut(): void;
   busy: boolean;
 }) {
-  type Page = AccountPage | "Edit Profile" | "General Settings" | "Data and Storage" | "Notifications" | "Privacy and Security" | "Devices" | "Log Out";
+  type Page = AccountPage | "Edit Profile" | "General Settings" | "Chat Folders" | "Data and Storage" | "Notifications" | "Privacy and Security" | "Devices" | "Log Out";
   const [stack, setStack] = createSignal<Page[]>([]);
   const page = () => stack().at(-1) ?? props.page;
   const [storageError, setStorageError] = createSignal(false);
@@ -233,11 +241,12 @@ export function AccountMenu(props: {
             {row("Settings", "M4 6h4m4 0h8M4 12h10m4 0h2M4 18h3m4 0h9M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0")}
           </Show>
           <Show when={page() === "Settings"}>
+            {row("Devices", "M3 5h17v12H3zM8 21h8m-4-4v4")}
+            {row("Data and Storage", "M12 3v9h9A9 9 0 1 1 12 3M15 3v6h6a8 8 0 0 0-6-6")}
+            {row("Privacy and Security", "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3")}
+            {row("Chat Folders", "M3 7h6l2 2h10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")}
             {row("General Settings", "M4 5h16v12H9l-5 4zM8 9h8M8 13h5")}
             {row("Notifications", "M5 16V10a7 7 0 0 1 14 0v6l2 2H3zM10 21h4")}
-            {row("Privacy and Security", "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3")}
-            {row("Data and Storage", "M12 3v9h9A9 9 0 1 1 12 3M15 3v6h6a8 8 0 0 0-6-6")}
-            {row("Devices", "M3 5h17v12H3zM8 21h8m-4-4v4")}
             {row("Log Out", "M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5")}
           </Show>
         </nav>
@@ -281,6 +290,17 @@ export function AccountMenu(props: {
           <Show when={storageError()}><p role="alert">Changes apply to this session only.</p></Show>
         </section>
         <StorageSection client={props.client} />
+      </Show>
+      <Show when={page() === "Chat Folders"}>
+        <FolderSettings
+          client={props.client}
+          accountId={props.account.id}
+          appearance={props.folderAppearance}
+          updateAppearance={props.updateFolderAppearance}
+          telegramFolders={props.telegramFolders}
+          personalFolders={props.personalFolders}
+          personalActions={props.personalFolderActions}
+        />
       </Show>
       <Show when={page() === "Privacy and Security"}><Privacy client={props.client} /></Show>
       <Show when={page() === "Notifications"}>
