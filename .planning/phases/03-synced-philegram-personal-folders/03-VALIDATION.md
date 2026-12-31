@@ -98,3 +98,5 @@ Before applying the design, verify that the approved `logo.png`, `ideas/2.1.webp
 **Approval** Pending until execution verifies the results.
 
 Simplified Chinese passed key and placeholder parity. Chromium verified keyboard selection in the normal Language page, setting persistence after reload, translated workspace and theme controls, original chat names, and layout at 280 CSS pixels. The full suite passed 68 tests.
+
+Spanish also passed key and placeholder parity and the same local browser checks for locale selection, reload, translated UI and 280 CSS px layout. The other four catalogs in 03-11-02 are pending.
