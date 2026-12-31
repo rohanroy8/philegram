@@ -51,7 +51,7 @@ export interface RecommendedTelegramFolder {
 }
 export type FileKind = "Documents" | "Photos" | "Videos" | "Audio";
 
-export function fileSize(size: number, unit: FileSizeUnit, knownZero = false): string {
+export function fileSize(size: number, unit: FileSizeUnit, knownZero = false, locale?: string): string {
   if (!Number.isFinite(size) || size < 0 || (!size && !knownZero)) return "Size unavailable";
   const [base, units] = unit === "binary"
     ? [1024, ["B", "KiB", "MiB", "GiB", "TiB"]] as const
@@ -62,7 +62,7 @@ export function fileSize(size: number, unit: FileSizeUnit, knownZero = false): s
     value /= base;
     power += 1;
   }
-  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)} ${units[power]}`;
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)} ${units[power]}`;
 }
 
 export interface PreviewImage {
@@ -118,32 +118,25 @@ export interface Message {
   delivery?: "Sending" | "Failed";
 }
 
-const shortTime = new Intl.DateTimeFormat(undefined, {
-  hour: "numeric",
-  minute: "2-digit",
-});
-const shortDate = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
-});
-const dayLabel = new Intl.DateTimeFormat(undefined, {
-  weekday: "long",
-  month: "long",
-  day: "numeric",
-});
-
-export const messageTime = (timestamp: number) => shortTime.format(timestamp);
-
-export function messageDay(timestamp: number) {
-  return new Date(timestamp).toDateString() === new Date().toDateString()
-    ? "Today"
-    : dayLabel.format(timestamp);
+function sameDay(timestamp: number) {
+  return new Date(timestamp).toDateString() === new Date().toDateString();
 }
 
-export function chatTime(timestamp: number) {
+export function messageTime(timestamp: number, locale?: string) {
+  return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(timestamp);
+}
+
+export function messageDay(timestamp: number, locale?: string, today = "Today") {
+  if (sameDay(timestamp)) return today;
+  return new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric" }).format(timestamp);
+}
+
+export function chatTime(timestamp: number, locale?: string) {
   if (!timestamp) return "";
-  return messageDay(timestamp) === "Today" ? messageTime(timestamp) : shortDate.format(timestamp);
+  if (sameDay(timestamp)) return messageTime(timestamp, locale);
+  return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(timestamp);
 }
+
 const emojiPattern = /[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0E\uFE0F\u200D]+/gu;
 
 export function stripEmoji(text: string): string {

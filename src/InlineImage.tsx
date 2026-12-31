@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { Show, createSignal, onSettled } from "solid-js";
 import type { Attachment, AvatarPhoto, PreviewImage } from "./inbox";
 import type { Telegram } from "./telegram";
@@ -53,8 +54,8 @@ export function InlineImage(props: { image: PreviewImage; client: Telegram; alt:
   const { source, failed, fail, ref } = createLazyImage(props.client, props.image.id);
   return <span ref={ref} class="inline-image"
     style={{ "aspect-ratio": String(Math.max(0.75, Math.min(2.5, props.image.width / (props.image.height || 1)))) }}>
-    <Show when={!failed()} fallback={<span>Preview unavailable</span>}>
-      <Show when={source() || props.image.placeholder} fallback={<span>Loading image…</span>}>
+    <Show when={!failed()} fallback={<span>{t("previewUnavailable")}</span>}>
+      <Show when={source() || props.image.placeholder} fallback={<span>{t("loadingImage")}</span>}>
         {(src) => <img src={src()} alt={props.alt} onError={() => { if (source()) fail(); }} />}
       </Show>
     </Show>
@@ -70,9 +71,9 @@ export function PhotoMessage(props: {
 }) {
   const [open, setOpen] = createSignal(false);
   return <>
-    <button type="button" class="photo-open" aria-label={`Open image: ${props.alt}`} aria-haspopup="dialog"
+    <button type="button" class="photo-open" aria-label={t("openImageName", { name: props.alt })} aria-haspopup="dialog"
       onClick={() => setOpen(true)}>
-      <Show when={props.autoLoad && props.file.image} keyed fallback={<span>View image</span>}>
+      <Show when={props.autoLoad && props.file.image} keyed fallback={<span>{t("viewImage")}</span>}>
         {(image) => <InlineImage client={props.client} image={image} alt={props.alt} />}
       </Show>
     </button>
@@ -120,21 +121,21 @@ function PhotoViewer(props: {
     };
   });
 
-  return <dialog class="photo-viewer" ref={(node) => { dialog = node; }} aria-label="Image viewer"
+  return <dialog class="photo-viewer" ref={(node) => { dialog = node; }} aria-label={t("imageViewer")}
     onCancel={props.close} onClick={(event) => { if (event.target === event.currentTarget) props.close(); }}>
     <div class="photo-actions">
       <Show when={!props.protected && source()}>
-        {(src) => <a href={src()} download={props.file.name}>Download</a>}
+        {(src) => <a href={src()} download={props.file.name}>{t("download")}</a>}
       </Show>
-      <button type="button" aria-label="Close image" onClick={props.close}>
+      <button type="button" aria-label={t("closeImage")} onClick={props.close}>
         <span class="icon icon--close" aria-hidden="true" />
       </button>
     </div>
     <Show when={!failed()} fallback={<div role="alert">
-      <p>Couldn’t display this image.</p>
-      <button type="button" onClick={() => { void load(); }}>Retry</button>
+      <p>{t("couldnTDisplayThisImage")}</p>
+      <button type="button" onClick={() => { void load(); }}>{t("languageRetry")}</button>
     </div>}>
-      <Show when={source()} fallback={<span role="status">Loading image…</span>}>
+      <Show when={source()} fallback={<span role="status">{t("loadingImage")}</span>}>
         {(src) => <img src={src()} alt={props.alt} onError={() => setFailed(true)}
           onContextMenu={(event) => { if (props.protected) event.preventDefault(); }} />}
       </Show>
@@ -179,7 +180,7 @@ export function AnimationMessage(props: {
         name={props.file.name} />}
     </Show>
     <button class="text-action" type="button" onClick={() => setPlay(!wantsPlayback())}>
-      {wantsPlayback() ? "Stop GIF" : "Play GIF"}
+      {wantsPlayback() ? t("stopGif") : t("playGif")}
     </button>
   </div>;
 }
@@ -201,8 +202,8 @@ function AnimationPlayback(props: { fileId: number; client: Telegram; video: boo
       if (url) URL.revokeObjectURL(url);
     };
   });
-  return <Show when={!failed()} fallback={<span role="status">GIF unavailable</span>}>
-    <Show when={source()} fallback={<span role="status">Loading GIF…</span>}>
+  return <Show when={!failed()} fallback={<span role="status">{t("gifUnavailable")}</span>}>
+    <Show when={source()} fallback={<span role="status">{t("loadingGif")}</span>}>
       {(url) => props.video
         ? <video src={url()} autoplay muted loop playsinline aria-label={props.name} onError={() => setFailed(true)} />
         : <img src={url()} alt={props.name} onError={() => setFailed(true)} />}

@@ -1514,3 +1514,18 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
   border-radius: 8px;
   object-fit: contain;
 }
+
+:root[dir="rtl"] .topbar {
+  direction: ltr;
+}
+:root[dir="rtl"] .topbar .brand {
+  direction: rtl;
+}
+:root[dir="rtl"] .icon--back,
+:root[dir="rtl"] .account-back svg {
+  transform: scaleX(-1);
+  transform-origin: center;
+}
+[dir="rtl"] .chat-row-main, [dir="rtl"] .details-item {
+  text-align: start;
+}

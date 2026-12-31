@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { createSignal, For, Show } from "solid-js";
 import type { FolderDestination } from "./workspaces";
 import type { SyncConflict, SyncView } from "./workspace-sync";
@@ -40,17 +41,17 @@ function ConflictChoice(props: {
   return (
     <form class="personal-sync-conflict" onSubmit={save}>
       <fieldset disabled={saving()}>
-        <legend>Choose a destination for {props.chatName(props.conflict.chatId)}.</legend>
+        <legend>{t("chooseADestinationFor")} {props.chatName(props.conflict.chatId)}.</legend>
         <label>
           <input type="radio" name="destination" checked={choice() === "device"} onChange={() => setChoice("device")} />
-          <span>This device <strong>{props.destinationName(props.conflict.device)}</strong></span>
+          <span>{t("thisDevice")} <strong>{props.destinationName(props.conflict.device)}</strong></span>
         </label>
         <label>
           <input type="radio" name="destination" checked={choice() === "synced"} onChange={() => setChoice("synced")} />
-          <span>Synced <strong>{props.destinationName(props.conflict.synced)}</strong></span>
+          <span>{t("synced")} <strong>{props.destinationName(props.conflict.synced)}</strong></span>
         </label>
-        <button type="submit" class="text-action" disabled={!choice()}>Save destination</button>
-        <Show when={failed()}><p class="error-text" role="alert">Couldn’t save this change.</p></Show>
+        <button type="submit" class="text-action" disabled={!choice()}>{t("saveDestination")}</button>
+        <Show when={failed()}><p class="error-text" role="alert">{t("couldnTSaveThisChange")}</p></Show>
       </fieldset>
     </form>
   );
@@ -66,21 +67,21 @@ export function PersonalSync(props: {
 }) {
   const [offered, setOffered] = createSignal(false);
   return (
-    <section class="personal-sync" aria-label="Personal folder sync">
+    <section class="personal-sync" aria-label={t("personalFolderSync")}>
       <div class="personal-folder-controls">
         <p role="status">{messages[props.view.status]}</p>
         <Show when={props.view.status === "local"}>
           <button class="text-action" type="button" onClick={() => offered() ? props.confirm() : setOffered(true)}>
-            {offered() ? "Confirm with Telegram" : "Enable sync"}
+            {offered() ? t("confirmWithTelegram") : t("enableSync")}
           </button>
         </Show>
         <Show when={props.view.status === "mismatch" || props.view.status === "confirm"}>
           <button class="text-action" type="button" onClick={props.confirm}>
-            {props.view.status === "mismatch" ? "Confirm again" : "Confirm with Telegram"}
+            {props.view.status === "mismatch" ? t("confirmAgain") : t("confirmWithTelegram")}
           </button>
         </Show>
         <Show when={props.view.status === "error" || props.view.status === "waiting"}>
-          <button class="text-action" type="button" onClick={props.retry}>Retry sync</button>
+          <button class="text-action" type="button" onClick={props.retry}>{t("retrySync")}</button>
         </Show>
       </div>
       <Show when={props.view.conflicts.length > 0}>

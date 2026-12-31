@@ -1,7 +1,8 @@
+import { t } from "./i18n";
 import { For, Show, createSignal, onSettled } from "solid-js";
 import type { Attachment, FileKind, Message } from "./inbox";
 import type { FileSizeUnit } from "./interface-preferences";
-import { chatTime, fileSize } from "./inbox";
+import { chatTime, fileKindLabel, fileSize } from "./localized-inbox";
 import { errorText, type Telegram } from "./telegram";
 
 export const fileKinds: FileKind[] = ["Documents", "Photos", "Videos", "Audio"];
@@ -80,23 +81,23 @@ export function ChatFind(props: {
     setBusy(false);
   }
 
-  return <section class="chat-find" aria-label={`${props.mode} in this chat`}>
+  return <section class="chat-find" aria-label={props.mode === "Files" ? t("filesInThisChat") : t("searchInThisChat")}>
     <form class="find-controls" onSubmit={(event) => { event.preventDefault(); void run(); }}>
       <input ref={(element) => { searchInput = element; }} type="search" value={query()}
         onInput={(event) => setQuery(event.currentTarget.value)}
-        placeholder={props.mode === "Files" ? "Search files" : "Search this conversation"}
-        aria-label={props.mode === "Files" ? "Search files" : "Search this conversation"} />
-      <button class="pane-button" type="submit">Find</button>
-      <button class="text-action" type="button" onClick={props.close}>Close</button>
+        placeholder={props.mode === "Files" ? t("searchFiles") : t("searchThisConversation")}
+        aria-label={props.mode === "Files" ? t("searchFiles") : t("searchThisConversation")} />
+      <button class="pane-button" type="submit">{t("find")}</button>
+      <button class="text-action" type="button" onClick={props.close}>{t("close")}</button>
       <Show when={props.mode === "Files"}>
-        <label class="file-filter">Type
+        <label class="file-filter">{t("type")}
           <select value={kind() ?? ""} onChange={(event) => {
             const selected = event.currentTarget.value as FileKind || undefined;
             setKind(selected);
             void run("replace", selected);
           }}>
-            <option value="">All files</option>
-            <For each={fileKinds}>{(type) => <option value={type}>{type}</option>}</For>
+            <option value="">{t("allFiles")}</option>
+            <For each={fileKinds}>{(type) => <option value={type}>{fileKindLabel(type)}</option>}</For>
           </select>
         </label>
       </Show>
@@ -117,27 +118,27 @@ export function ChatFind(props: {
               <Show when={!row().protected && row().attachment}>
                 {(file) => <button class="text-action" type="button" disabled={props.downloading.has(file().id)}
                   onClick={() => props.download(file())}>
-                  {props.downloading.has(file().id) ? "Downloading…" : "Download"}
+                  {props.downloading.has(file().id) ? t("downloading") : t("download")}
                 </button>}
               </Show>
-              <button class="text-action" type="button" onClick={() => props.open(row().id)}>Go to message</button>
+              <button class="text-action" type="button" onClick={() => props.open(row().id)}>{t("goToMessage")}</button>
             </div>
           </li>}
         </For>
       </ul>
-      <Show when={busy()}><p class="list-empty" role="status">Searching…</p></Show>
+      <Show when={busy()}><p class="list-empty" role="status">{t("searching")}</p></Show>
       <Show when={error()}><p class="list-empty error-text" role="alert">{error()}</p></Show>
       <Show when={loaded() && !rows().length && !busy() && !error()}>
-        <p class="list-empty">No results found.</p>
+        <p class="list-empty">{t("noResultsFound")}</p>
       </Show>
       <Show when={error()}>
         <button class="text-action list-action" type="button" disabled={busy()} onClick={() => { void run("retry"); }}>
-          Retry results
+          {t("retryResults")}
         </button>
       </Show>
       <Show when={more() && !error()}>
         <button class="text-action list-action" type="button" disabled={busy()} onClick={() => { void run("more"); }}>
-          Load more results
+          {t("loadMoreResults")}
         </button>
       </Show>
     </div>

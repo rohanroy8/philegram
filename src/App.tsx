@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
 import {
-  allChats, archiveChats, chatTime, fileSize, messageDay, messageTime, stripEmoji,
+  allChats, archiveChats, stripEmoji,
   type Attachment, type Chat, type FileKind, type Folder, type FolderAppearance, type FolderUnreadCounts, type Message,
 } from "./inbox";
 import {
@@ -15,6 +15,8 @@ import {
   type AppearanceSettings,
 } from "./appearance";
 import { deleteWallpaper, readWallpaper, saveWallpaper } from "./theme-wallpaper";
+import { t, uiLanguage } from "./i18n";
+import { chatKindLabel, chatTime, fileKindLabel, fileSize, folderLabel, messageDay, messageTime, workspaceLabel } from "./localized-inbox";
 import { readPreferences, shouldSendOnEnter } from "./interface-preferences";
 import { AnimationMessage, Avatar, InlineImage, PhotoMessage } from "./InlineImage";
 import { ChatDetails, PersonalFolderNameForm } from "./ChatDetails";
@@ -39,11 +41,11 @@ const configured = Number.isSafeInteger(config.apiId) && config.apiId > 0 && /^[
 const brandImage = `${import.meta.env.BASE_URL}philegram-mark.webp`;
 
 const loginFields = {
-  phone: { label: "Phone number", subtitle: "Sign in with your Telegram phone number", type: "tel", autocomplete: "tel", button: "Continue with phone number" },
-  code: { label: "Telegram code", subtitle: "Enter the verification code sent to your Telegram app", type: "text", autocomplete: "one-time-code", button: "Verify code" },
-  password: { label: "Password", subtitle: "Enter your two-step verification password", type: "password", autocomplete: "current-password", button: "Sign in" },
-  email: { label: "Email address", subtitle: "Enter your email address to verify your account", type: "email", autocomplete: "email", button: "Send email code" },
-  "email-code": { label: "Email code", subtitle: "Enter the verification code sent to your email", type: "text", autocomplete: "one-time-code", button: "Verify email code" },
+  phone: { label: "phoneNumber", subtitle: "signInWithYourTelegramPhoneNumber", type: "tel", autocomplete: "tel", button: "continueWithPhoneNumber" },
+  code: { label: "telegramCode", subtitle: "enterTheVerificationCodeSentToYourTelegram", type: "text", autocomplete: "one-time-code", button: "verifyCode" },
+  password: { label: "password", subtitle: "enterYourTwoStepVerificationPassword", type: "password", autocomplete: "current-password", button: "signIn" },
+  email: { label: "emailAddress", subtitle: "enterYourEmailAddressToVerifyYourAccount", type: "email", autocomplete: "email", button: "sendEmailCode" },
+  "email-code": { label: "emailCode", subtitle: "enterTheVerificationCodeSentToYourEmail", type: "text", autocomplete: "one-time-code", button: "verifyEmailCode" },
 } as const;
 type LoginField = keyof typeof loginFields;
 
@@ -74,15 +76,15 @@ function ChatRow(props: {
         aria-current={props.active ? "true" : undefined}>
         <ChatAvatar chat={props.chat} client={props.client} />
         <span class="chat-row-info">
-          <span class="chat-title">{props.chat.title}</span>
-          <Show when={props.showPreview}><span class="chat-preview">{props.chat.preview || props.chat.kind}</span></Show>
+          <bdi class="chat-title">{props.chat.title}</bdi>
+          <Show when={props.showPreview}><span class="chat-preview">{props.chat.preview || chatKindLabel(props.chat.kind)}</span></Show>
         </span>
         <span class="chat-row-meta">
           <time datetime={props.chat.timestamp ? new Date(props.chat.timestamp).toISOString() : undefined}>
             {chatTime(props.chat.timestamp)}
           </time>
           <Show when={props.chat.unread > 0}>
-            <span class="unread" aria-label={`${props.chat.unread} unread`}>{props.chat.unread}</span>
+            <span class="unread" aria-label={t("countUnread", { count: uiLanguage().formatNumber(props.chat.unread) })}>{uiLanguage().formatNumber(props.chat.unread)}</span>
           </Show>
         </span>
       </button>
@@ -505,7 +507,7 @@ export function App() {
   const attachment = () => attachments()[activeId() ?? ""];
   const sending = () => Boolean(pendingSends()[activeId() ?? ""]);
   const upload = () => uploads()[activeId() ?? ""];
-  const uploadLabel = () => sending() ? (attachment() ? "Preparing…" : "Sending…") : "Send";
+  const uploadLabel = () => sending() ? (attachment() ? t("preparing") : t("sending")) : t("send");
   const loginStep = () => phoneChange() === "idle" ? auth() : "phone";
   const authField = () => Object.hasOwn(loginFields, loginStep()) ? loginFields[loginStep() as LoginField] : undefined;
   const canChangePhone = () => auth() === "registration" || auth() === "premium" ||
@@ -686,9 +688,9 @@ export function App() {
     const current = repository;
     requestAnimationFrame(() => {
       if (current !== repository || next !== workspace() || target !== folderId()) return;
-      const name = next === "Chat" ? "Chat" :
-        personalFolders().find(({ id }) => id === target)?.name ?? "Personal · All Chats";
-      setWorkspaceStatus(`Moved to ${name}.`);
+      const name = next === "Chat" ? workspaceLabel("Chat") :
+        personalFolders().find(({ id }) => id === target)?.name ?? t("personalAllChats");
+      setWorkspaceStatus(t("movedTo", { destination: "\u2068" + name + "\u2069" }));
       conversationTitle?.focus({ preventScroll: true });
     });
   }
@@ -763,6 +765,7 @@ export function App() {
     clearTimeout(startupTimer);
     closeConversation();
     accountId = "";
+    void uiLanguage().scope();
     resetWorkspaces();
     setAccount({ id: "", name: "" });
     setAccountPage(undefined);
@@ -798,7 +801,7 @@ export function App() {
     setPhoneChange("idle");
     setAuth("starting");
     startupTimer = window.setTimeout(() => {
-      if (attempt === signInAttempt) failStartup("TDWeb is taking too long to start. Check the runtime files and try again.");
+      if (attempt === signInAttempt) failStartup(t("tdwebIsTakingTooLongToStartCheck"));
     }, 30000);
     try {
       const Client = await loadTdWeb();
@@ -840,6 +843,7 @@ export function App() {
           setPendingSends({});
           setUploads({});
           accountId = id;
+          void uiLanguage().scope(id);
           loadWorkspaces();
           setPreferences(readPreferences(id));
           setFolderAppearance(readFolderAppearance(id));
@@ -910,8 +914,8 @@ export function App() {
       const parsed = normalizePhoneNumber(value, phoneCountry());
       if (parsed.kind !== "ready") {
         setAuthError(parsed.kind === "choose-country"
-          ? "Choose a country or enter the full international number."
-          : "Check the phone number and country code.");
+          ? t("chooseCountryOrInternationalNumber")
+          : t("checkPhoneAndCountryCode"));
         field.focus();
         return;
       }
@@ -1137,7 +1141,7 @@ export function App() {
       await openChat(chat, { message }, false, { folder: indexFolder, returnTo });
     } catch (error) {
       if (request !== linkNavigation || client !== telegram) return;
-      if (returnTo) setConversationError("Couldn’t open the original post. Open original to retry.");
+      if (returnTo) setConversationError(t("couldnTOpenTheOriginalPostOpenOriginal"));
       else {
         setListError(errorText(error));
         if (mobileOpen()) setConversationError(errorText(error));
@@ -1375,7 +1379,7 @@ export function App() {
       await openChat(chat, { message: origin.section }, false, { folder: target, focusLink: origin.link });
     } catch {
       if (request === linkNavigation && client === telegram) {
-        setConversationError("Couldn’t return to this index section. Use Back to index to retry.");
+        setConversationError(t("couldnTReturnToThisIndexSectionUse"));
       }
     }
   }
@@ -1468,7 +1472,7 @@ export function App() {
       await openChat(chat, { message: target.message }, false, { folder });
     } catch {
       if (request === linkNavigation && client === telegram) {
-        setConversationError("Couldn’t open this index section. Select Previous sections to retry.");
+        setConversationError(t("couldnTOpenThisIndexSectionSelectPrevious"));
       }
     }
   }
@@ -1614,12 +1618,12 @@ export function App() {
     return (
       <article class="sponsored">
         <div ref={sponsorRef}>
-          <p class="sponsored-label">Sponsored</p>
+          <p class="sponsored-label">{t("sponsored")}</p>
           <strong>{props.ad.title}</strong>
           <p>{props.ad.text}</p>
         </div>
         <Show when={props.ad.details}>
-          <details><summary>Sponsor information</summary><p>{props.ad.details}</p></details>
+          <details><summary>{t("sponsorInformation")}</summary><p>{props.ad.details}</p></details>
         </Show>
         <Show when={props.ad.url}>
           <button type="button" class="text-action" onClick={() => visitSponsor(props.chatId, props.ad)}>
@@ -1639,52 +1643,52 @@ export function App() {
     >
       <Show when={auth() === "ready"}><header class="topbar" inert={!!accountPage()}>
         <div class="brand">
-          <button class="brand-mark" type="button" aria-label="Open menu" onClick={() => setAccountPage("Menu")}>
+          <button class="brand-mark" type="button" aria-label={t("openMenu")} onClick={() => setAccountPage("Menu")}>
             <img src={brandImage} width="26" height="26" alt="" />
           </button>
           <span>Philegram</span>
         </div>
-        <div class="workspace-switch" role="group" aria-label="Workspace">
+        <div class="workspace-switch" role="group" aria-label={t("workspace")}>
           <For each={workspaces}>{(option) => <button id={`workspace-${option}`} type="button"
             aria-pressed={workspace() === option ? "true" : "false"} disabled={!personalChats()}
             onClick={(event) => {
               switchWorkspace(option);
               event.currentTarget.focus({ preventScroll: true });
-            }}>{option}</button>}</For>
+            }}>{workspaceLabel(option)}</button>}</For>
         </div>
       </header></Show>
       <Show when={auth() === "ready"} fallback={
         <div class="signin-wrap"><main class="signin">
           <div class="signin-head">
             <img class="signin-mark" src={brandImage} width="48" height="48" alt="" />
-            <h1>{configured ? "Welcome back" : "Set up Telegram"}</h1>
-            <Show when={authField()}>{(field) => <p class="signin-subtitle">{field().subtitle}</p>}</Show>
+            <h1>{configured ? t("welcomeBack") : t("setUpTelegram")}</h1>
+            <Show when={authField()}>{(field) => <p class="signin-subtitle">{t(field().subtitle)}</p>}</Show>
           </div>
           <Show when={!configured}>
             <Show
               when={import.meta.env.DEV}
-              fallback={<p>This Philegram deployment is missing its Telegram API configuration. Please contact the site administrator.</p>}
+              fallback={<p>{t("thisPhilegramDeploymentIsMissingItsTelegramApiConfiguration")}</p>}
             >
-              <p>Add your Telegram application ID and hash to <code>.env.local</code>, then restart the app.</p>
-              <a class="text-action" href="https://my.telegram.org/apps" target="_blank" rel="noopener noreferrer">Register a Telegram app</a>
+              <p>{t("addYourTelegramApplicationIdAndHashTo2", { file: ".env.local" })}</p>
+              <a class="text-action" href="https://my.telegram.org/apps" target="_blank" rel="noopener noreferrer">{t("registerATelegramApp")}</a>
             </Show>
           </Show>
           <Show when={configured && auth() === "starting" && !authError()}>
-            <p role="status">Starting Telegram…</p>
+            <p role="status">{t("startingTelegram")}</p>
           </Show>
           <Show when={auth() === "registration" && phoneChange() === "idle"}>
-            <p>Create your account in an official Telegram app, then sign in here.</p>
+            <p>{t("createYourAccountInAnOfficialTelegramAppThen")}</p>
           </Show>
           <Show when={auth() === "premium" && phoneChange() === "idle"}>
-            <p>Telegram requires a purchase to continue with this number.</p>
+            <p>{t("telegramRequiresAPurchaseToContinueWithThisNumber")}</p>
           </Show>
-          <Show when={auth() === "unavailable"}><p>Telegram requested a sign-in step this client does not support.</p></Show>
-          <Show when={auth() === "closed"}><p>The Telegram session is closed.</p></Show>
+          <Show when={auth() === "unavailable"}><p>{t("telegramRequestedASignInStepThisClientDoes")}</p></Show>
+          <Show when={auth() === "closed"}><p>{t("theTelegramSessionIsClosed")}</p></Show>
           <Show when={authField()} keyed>
             {(field) => <form class="sign-in-form" onSubmit={(event) => { void submitLogin(event); }}>
               <Show when={loginStep() === "phone"} fallback={
                 <>
-                  <label for="credential">{field.label}</label>
+                  <label for="credential">{t(field.label)}</label>
                   <input id="credential" name="credential" type={field.type} autocomplete={field.autocomplete}
                     inputmode={loginStep() === "code" || loginStep() === "email-code" ? "numeric" : undefined}
                     required />
@@ -1695,9 +1699,9 @@ export function App() {
                   setAuthError("");
                 }} editNumber={() => setAuthError("")} busy={loginBusy()} error={Boolean(authError())} />
               </Show>
-              <Show when={loginStep() === "password" && hint()}><p>Password hint: {hint()}</p></Show>
+              <Show when={loginStep() === "password" && hint()}><p>{t("passwordHint")} {hint()}</p></Show>
               <button class="send-button" type="submit" disabled={loginBusy()}>
-                {phoneChange() === "idle" ? field.button : "Send code"}
+                {phoneChange() === "idle" ? t(field.button) : t("sendCode")}
               </button>
             </form>}
           </Show>
@@ -1705,20 +1709,20 @@ export function App() {
           <div class="sign-in-actions">
             <Show when={canChangePhone() && phoneChange() === "idle"}>
               <button class="text-action" type="button" disabled={loginBusy()} onClick={() => editPhoneNumber(true)}>
-                Change phone number
+                {t("changePhoneNumber")}
               </button>
             </Show>
             <Show when={phoneChange() === "editing"}>
-              <button class="text-action" type="button" onClick={() => editPhoneNumber(false)}>Cancel</button>
+              <button class="text-action" type="button" onClick={() => editPhoneNumber(false)}>{t("cancel")}</button>
             </Show>
             <Show when={configured && auth() !== "phone" && phoneChange() !== "editing" &&
               (auth() !== "starting" || authError())}>
               <button class="text-action" type="button" disabled={loginBusy()} onClick={() => { void startTelegram(); }}>
-                {auth() === "closed" ? "Sign in" : "Restart sign-in"}
+                {auth() === "closed" ? t("signIn") : t("restartSignIn")}
               </button>
             </Show>
           </div>
-        </main><p class="signin-note">Your Telegram session stays stored locally in this browser.</p></div>
+        </main><p class="signin-note">{t("yourTelegramSessionStaysStoredLocallyInThisBrowser")}</p></div>
       }>
         <main class={{
           workspace: true,
@@ -1731,7 +1735,7 @@ export function App() {
             {(label) => (
               <div class="workspace-connection" role="status" aria-live="polite">
                 <span class="connection-spinner" aria-hidden="true" />
-                <span>{label()}</span>
+                <span>{label() === "Connecting" ? t("connecting") : t("waitingForNetwork")}</span>
               </div>
             )}
           </Show>
@@ -1746,34 +1750,34 @@ export function App() {
               close={() => setAccountPage(undefined)}
               signOut={() => { setAccountPage(undefined); void signOut(); }} />}
           </Show>
-          <aside inert={!!accountPage() || detailsOverlay()} class="workspace-rail" aria-label="Workspace navigation">
+          <aside inert={!!accountPage() || detailsOverlay()} class="workspace-rail" aria-label={t("workspaceNavigation")}>
             <div class="rail-brand">
-              <button type="button" class="brand-mark" aria-label="Open menu" title="Menu"
+              <button type="button" class="brand-mark" aria-label={t("openMenu")} title={t("menu")}
                 onClick={() => setAccountPage("Menu")}><img src={brandImage} width="26" height="26" alt="" /></button>
             </div>
             <nav class={{
               "rail-folders": true,
               "rail-folders--active-labels": folderAppearance().labels === "active",
               "rail-folders--icons-only": folderAppearance().labels === "icons",
-            }} aria-label={workspace() === "Chat" ? "Telegram folders" : "Personal folders"}>
+            }} aria-label={workspace() === "Chat" ? t("telegramFolders") : t("personalFolders")}>
               <For each={[{ id: allChats, name: "All Chats" }, ...workspaceFolders()]} keyed={(item) => item.id}>
                 {(item) => <button class="rail-folder" type="button" aria-current={item().id === folderId() ? "true" : undefined}
-                  aria-label={item().name} title={item().name} onClick={() => switchFolder(item().id)}>
+                  aria-label={folderLabel(item())} title={folderLabel(item())} onClick={() => switchFolder(item().id)}>
                   <span class={item().id === allChats ? "icon icon--layers" : item().id === archiveChats ? "icon icon--archive" : "icon icon--folder"} aria-hidden="true" />
-                  <span class="rail-folder-label">{item().name}</span>
+                  <span class="rail-folder-label">{folderLabel(item())}</span>
                   <Show when={folderBadge(item().id) !== undefined}>
                     <span class="rail-folder-badge">{folderBadge(item().id)}</span>
                   </Show>
                 </button>}
               </For>
             </nav>
-            <button type="button" class="rail-account" title={account().name} aria-label="Open profile and settings"
+            <button type="button" class="rail-account" title={account().name} aria-label={t("openProfileAndSettings")}
               onClick={() => setAccountPage("Profile")}>
               <Avatar client={telegram!} photo={account()} name={account().name} />
               <i data-state={connection()} aria-hidden="true" />
             </button>
           </aside>
-          <aside inert={!!accountPage() || detailsOverlay()} class="sidebar" aria-label={`${workspace()} chats`}>
+          <aside inert={!!accountPage() || detailsOverlay()} class="sidebar" aria-label={workspace() === "Chat" ? t("chatWorkspaceConversations") : t("personalWorkspaceConversations")}>
             <header class="sidebar-heading">
               <div class="folder-switcher" ref={(element) => { folderSwitcher = element; }}
                 onFocusOut={(event) => {
@@ -1789,19 +1793,19 @@ export function App() {
                   <button class="folder-trigger" type="button" aria-expanded={folderPicker() ? "true" : "false"}
                     aria-controls="folder-options" ref={(element) => { folderTrigger = element; }}
                     onClick={() => setFolderPicker(!folderPicker())}>
-                    {folder()?.name ?? "All Chats"}
+                    <bdi>{folder() ? folderLabel(folder()!) : t("allChats")}</bdi>
                     <span class={{ icon: true, "icon--chevron": true, "icon--open": folderPicker() }} aria-hidden="true" />
                   </button>
                 </h1>
                 <Show when={folderPicker()}>
-                  <ul id="folder-options" class="folder-options" aria-label={workspace() === "Chat" ? "Telegram folders" : "Personal folders"}>
+                  <ul id="folder-options" class="folder-options" aria-label={workspace() === "Chat" ? t("telegramFolders") : t("personalFolders")}>
                     <For each={[{ id: allChats, name: "All Chats" }, ...workspaceFolders()]} keyed={(item) => item.id}>
                       {(item) => <li><button type="button" aria-current={item().id === folderId() ? "true" : undefined}
                         onClick={() => {
                           switchFolder(item().id);
                           folderTrigger?.focus();
                         }}>
-                        <span>{item().name}</span>
+                        <span>{folderLabel(item())}</span>
                         <Show when={folderBadge(item().id) !== undefined}>
                           <span class="folder-option-badge">{folderBadge(item().id)}</span>
                         </Show>
@@ -1823,12 +1827,12 @@ export function App() {
                         setFolderOperationError("");
                         setRemovingFolder(undefined);
                         setFolderEditor({ kind: "create" });
-                      }}>Create folder</button>
-                    <span>{personalSelection().length === 1 ? "1 chat" : `${personalSelection().length} chats`}</span>
+                      }}>{t("createFolder")}</button>
+                    <span>{personalSelection().length === 1 ? t("label1Chat") : `${personalSelection().length} chats`}</span>
                   </div>
                   <Show when={personalFolder()?.id} keyed>
                     {(selectedId) => <details class="personal-manage-folder">
-                      <summary>Manage folder</summary>
+                      <summary>{t("manageFolder")}</summary>
                       <div class="personal-folder-controls">
                         <button id="personal-rename-folder" class="text-action" type="button" disabled={movePending()}
                           onClick={() => {
@@ -1836,32 +1840,32 @@ export function App() {
                             setFolderOperationError("");
                             const selected = personalFolder();
                             if (selected) setFolderEditor({ kind: "rename", folder: selected });
-                          }}>Rename folder</button>
+                          }}>{t("renameFolder")}</button>
                         <button class="text-action" type="button" disabled={movePending() || personalFolders()[0]?.id === selectedId}
-                          onClick={() => editPersonalFolder(-1)}>Move up</button>
+                          onClick={() => editPersonalFolder(-1)}>{t("moveUp")}</button>
                         <button class="text-action" type="button" disabled={movePending() || personalFolders().at(-1)?.id === selectedId}
-                          onClick={() => editPersonalFolder(1)}>Move down</button>
+                          onClick={() => editPersonalFolder(1)}>{t("moveDown")}</button>
                         <button class="text-action" type="button" disabled={movePending()}
                           onClick={() => {
                             setFolderEditor(undefined);
                             setFolderOperationError("");
                             setRemovingFolder(selectedId);
-                          }}>Remove folder</button>
+                          }}>{t("removeFolder")}</button>
                       </div>
                       <Show when={removingFolder() === selectedId}>
-                        <p>Remove {personalFolder()?.name}? Conversations will remain in your account.</p>
+                        <p>{t("remove")} {personalFolder()?.name}{t("conversationsWillRemainInYourAccount")}</p>
                         <div class="personal-folder-controls">
                           <button class="text-action" type="button" disabled={movePending()}
-                            onClick={() => editPersonalFolder("remove")}>Remove folder</button>
+                            onClick={() => editPersonalFolder("remove")}>{t("removeFolder")}</button>
                           <button class="text-action" type="button" disabled={movePending()}
-                            onClick={() => setRemovingFolder(undefined)}>Keep folder</button>
+                            onClick={() => setRemovingFolder(undefined)}>{t("keepFolder")}</button>
                         </div>
                       </Show>
                     </details>}
                   </Show>
                   <Show when={folderEditor()} keyed>
                     {(editor) => <PersonalFolderNameForm value={editor.kind === "rename" ? editor.folder.name : ""}
-                      action={editor.kind === "rename" ? "Save folder name" : "Create folder"} busy={movePending()}
+                      action={editor.kind === "rename" ? t("saveFolderName") : t("createFolder")} busy={movePending()}
                       error={folderOperationError()} submit={(name) => { void savePersonalFolder(name); }}
                       cancel={() => {
                         setFolderEditor(undefined);
@@ -1874,7 +1878,7 @@ export function App() {
                   </Show>
                 </div>
                 <div class="folder-index-control">
-                  <Show when={folder()} fallback={<p>Choose a folder to open or create its index.</p>}>
+                  <Show when={folder()} fallback={<p>{t("chooseAFolderToOpenOrCreateItsIndex")}</p>}>
                     <button id="folder-index-open" class="folder-index-action" type="button"
                       aria-disabled={indexBusy() || indexView().kind === "checking" ? "true" : "false"}
                       onClick={() => {
@@ -1885,23 +1889,23 @@ export function App() {
                         if (view.kind === "unavailable") void prepareIndex("retry", Boolean(view.channel && !view.setup));
                       }}>
                       <span class="icon icon--index" aria-hidden="true" />
-                      <span>{indexBusy() === folderId() ? "Preparing index channel…" :
-                        indexView().kind === "ready" ? "Open folder index" :
-                        indexView().kind === "missing" ? "Create index channel" :
+                      <span>{indexBusy() === folderId() ? t("preparingIndexChannel") :
+                        indexView().kind === "ready" ? t("openFolderIndex") :
+                        indexView().kind === "missing" ? t("createIndexChannel") :
                         unavailableIndex() ? (unavailableIndex()?.setup || !unavailableIndex()?.channel ?
-                          "Retry index setup" : "Retry opening index") : "Checking for a folder index…"}</span>
+                          "Retry index setup" : "Retry opening index") : t("checkingForAFolderIndex")}</span>
                     </button>
-                    <Show when={indexBusy() === folderId()}><span class="sr-only" role="status">Preparing index channel…</span></Show>
+                    <Show when={indexBusy() === folderId()}><span class="sr-only" role="status">{t("preparingIndexChannel")}</span></Show>
                     <Show when={unavailableIndex()}>
                       {(problem) => <>
-                        <p class="error-text" role="alert">{problem().setup ? "Couldn’t prepare this folder’s index." :
-                          "This folder’s index is unavailable."} {problem().error}</p>
+                        <p class="error-text" role="alert">{problem().setup ? t("couldnTPrepareThisFolderSIndex") :
+                          t("thisFolderSIndexIsUnavailable")} {problem().error}</p>
                         <Show when={!problem().setup && problem().channel} keyed>
                           {(channel) => <button class="folder-index-action" type="button" disabled={Boolean(indexBusy())} onClick={() => {
                             if (window.confirm("Create a new private index for this folder? Pending updates will stay with the previous index.")) {
                               void prepareIndex({ replace: channel });
                             }
-                          }}>Create replacement index</button>}
+                          }}>{t("createReplacementIndex")}</button>}
                         </Show>
                       </>}
                     </Show>
@@ -1912,7 +1916,7 @@ export function App() {
                 <span class="icon icon--search" aria-hidden="true" />
                 <input ref={(element) => { searchField = element; }} type="search" value={search()}
                   onInput={(event) => { setSearch(event.currentTarget.value); }}
-                  placeholder="Find a chat" aria-label="Find a chat in this folder" />
+                  placeholder={t("findAChat")} aria-label={t("findAChatInThisFolder")} />
               </label>
             </header>
 
@@ -1924,64 +1928,64 @@ export function App() {
                 </For>
               </ul>
               <Show when={workspaceLoadError()}>
-                <p class="list-empty error-text" role="alert">Couldn’t load your workspaces.</p>
+                <p class="list-empty error-text" role="alert">{t("couldnTLoadYourWorkspaces")}</p>
                 <button class="text-action list-action" type="button" onClick={() => {
                   void loadWorkspaces().then(() => {
                     if (personalChats()) requestAnimationFrame(() => document.getElementById(`workspace-${workspace()}`)?.focus());
                   });
-                }}>Reload workspaces</button>
+                }}>{t("reloadWorkspaces")}</button>
               </Show>
               <Show when={!workspaceLoadError() && (!personalChats() || loadingChats())}>
-                <p class="list-empty" role="status">Loading chats…</p>
+                <p class="list-empty" role="status">{t("loadingChats")}</p>
               </Show>
               <Show when={personalChats() && !matchingChats().length && !loadingChats() && !workspaceHasMoreChats() &&
                 !chatLoadError() && !unavailablePersonal().length}>
                 <div class="workspace-empty" role="status">
-                  <Show when={!search().trim()} fallback={<h2>No matching chats</h2>}>
+                  <Show when={!search().trim()} fallback={<h2>{t("noMatchingChats")}</h2>}>
                     <Show when={workspace() === "Personal"} fallback={<>
-                      <h2>No chats in this view</h2>
-                      <p>Switch to Personal or choose another folder.</p>
+                      <h2>{t("noChatsInThisView")}</h2>
+                      <p>{t("switchToPersonalOrChooseAnotherFolder")}</p>
                     </>}>
                       <Show when={personalChats()?.size && folderId() !== allChats} fallback={<>
-                        <h2>No personal chats yet</h2>
-                        <p>Open a chat in Chat, then choose Move to folder… in Chat details.</p>
+                        <h2>{t("noPersonalChatsYet")}</h2>
+                        <p>{t("openAChatInChatThenChooseMoveTo")}</p>
                       </>}>
-                        <h2>No personal chats in this folder</h2>
-                        <p>Choose All Chats to see your other personal chats.</p>
+                        <h2>{t("noPersonalChatsInThisFolder")}</h2>
+                        <p>{t("chooseAllChatsToSeeYourOtherPersonalChats")}</p>
                       </Show>
                     </Show>
                   </Show>
                 </div>
               </Show>
               <Show when={workspace() === "Personal" && Boolean(unavailablePersonal().length)}>
-                <p class="list-empty error-text" role="status">Some assigned chats are unavailable. Their folder assignments are saved.</p>
+                <p class="list-empty error-text" role="status">{t("someAssignedChatsAreUnavailableTheirFolderAssignmentsAre")}</p>
                 <button class="text-action list-action" type="button" disabled={loadingChats()}
-                  onClick={() => { void loadMoreChats(); }}>Retry unavailable chats</button>
+                  onClick={() => { void loadMoreChats(); }}>{t("retryUnavailableChats")}</button>
               </Show>
               <Show when={personalChats() && chatLoadError()}>
-                <p class="list-empty error-text" role="alert">Couldn’t load chats.</p>
+                <p class="list-empty error-text" role="alert">{t("couldnTLoadChats")}</p>
               </Show>
               <Show when={personalChats() && !loadingChats() && (workspaceHasMoreChats() || chatLoadError())}>
                 <button class="text-action list-action" type="button" onClick={() => { void loadMoreChats(); }}>
-                  {chatLoadError() ? "Retry loading chats" : "Load more chats"}
+                  {chatLoadError() ? t("retryLoadingChats") : t("loadMoreChats")}
                 </button>
               </Show>
               <Show when={listError()}><p class="list-empty error-text" role="alert">{listError()}</p></Show>
             </div>
             <Show when={workspace() === "Personal" && (indexPending() || indexError())}>
-              <div class="sidebar-foot" aria-label="Index status">
+              <div class="sidebar-foot" aria-label={t("indexStatus")}>
                 <Show when={indexPending()}>
-                  <p role="status">{indexPending()} pending index {indexPending() === 1 ? "update" : "updates"}</p>
+                  <p role="status">{t(indexPending() === 1 ? "countPendingIndexUpdate" : "countPendingIndexUpdates", { count: uiLanguage().formatNumber(indexPending()) })}</p>
                 </Show>
                 <Show when={indexError()}>
-                  <p class="error-text" role="alert">Your post was sent. The index still needs to update. {indexError()}</p>
-                  <button class="text-action" type="button" onClick={() => { void indexing?.drain(); }}>Retry index update</button>
+                  <p class="error-text" role="alert">{t("yourPostWasSentTheIndexStillNeedsTo")} {indexError()}</p>
+                  <button class="text-action" type="button" onClick={() => { void indexing?.drain(); }}>{t("retryIndexUpdate")}</button>
                 </Show>
               </div>
             </Show>
           </aside>
 
-          <section class="conversation" aria-label="Conversation" inert={detailsOverlay()} onKeyDown={(event) => {
+          <section class="conversation" aria-label={t("conversation")} inert={detailsOverlay()} onKeyDown={(event) => {
             if (event.key === "Escape" && findMode()) {
               event.preventDefault();
               closeFind();
@@ -1990,34 +1994,34 @@ export function App() {
             <Show when={active()} fallback={
               <div class="conversation-empty">
                 <span class="empty-symbol" aria-hidden="true"><span class="icon icon--layers" /></span>
-                <h2>Open a conversation</h2>
-                <p>Select a chat from this folder.</p>
+                <h2>{t("openAConversation")}</h2>
+                <p>{t("selectAChatFromThisFolder")}</p>
               </div>
             }>
               {(chat) => <>
                 <header class="conversation-heading">
                   <button class={{ "mobile-back": true, "index-back": Boolean(indexReturn() || indexConversation()) }}
-                    type="button" aria-label={findMode() ? "Back to conversation" : indexReturn() ? "Back to index" : "Back to chats"}
-                    title={indexReturn() && !findMode() ? "Back to index" : undefined}
+                    type="button" aria-label={findMode() ? t("backToConversation") : indexReturn() ? t("backToIndex") : t("backToChats")}
+                    title={indexReturn() && !findMode() ? t("backToIndex") : undefined}
                     onClick={backFromConversation}>
                     <span class="icon icon--back" aria-hidden="true" />
                   </button>
                   <ChatAvatar client={telegram!} chat={chat()} />
                   <div class="conversation-name">
-                    <h2 tabindex={-1} ref={(element) => { conversationTitle = element; }}>{chat().title}</h2>
-                    <p>{indexConversation() === chat().id ? "Folder index" : chat().kind}</p>
+                    <h2 tabindex={-1} ref={(element) => { conversationTitle = element; }}><bdi>{chat().title}</bdi></h2>
+                    <p>{indexConversation() === chat().id ? t("folderIndex") : chatKindLabel(chat().kind)}</p>
                   </div>
-                  <div class="conversation-actions" role="group" aria-label="Chat tools">
+                  <div class="conversation-actions" role="group" aria-label={t("chatTools")}>
                     <button id="tool-search" class="pane-button" type="button" aria-pressed={findMode() === "Search" ? "true" : "false"}
                       onClick={() => findMode() === "Search" ? closeFind() : setFindMode("Search")}>
-                      <span class="icon icon--search" aria-hidden="true" />Search
+                      <span class="icon icon--search" aria-hidden="true" />{t("search")}
                     </button>
                     <button id="tool-files" class="pane-button" type="button" aria-pressed={findMode() === "Files" ? "true" : "false"}
                       onClick={() => findMode() === "Files" ? closeFind() : setFindMode("Files")}>
-                      <span class="icon icon--file" aria-hidden="true" />Files
+                      <span class="icon icon--file" aria-hidden="true" />{t("files")}
                     </button>
-                    <button id="tool-details" class="icon-button" type="button" aria-label="Chat details"
-                      title="Chat details" aria-expanded={detailsChat() ? "true" : "false"} onClick={toggleDetails}>
+                    <button id="tool-details" class="icon-button" type="button" aria-label={t("chatDetails")}
+                      title={t("chatDetails")} aria-expanded={detailsChat() ? "true" : "false"} onClick={toggleDetails}>
                       <span class="icon icon--panel" aria-hidden="true" />
                     </button>
                   </div>
@@ -2029,24 +2033,24 @@ export function App() {
                       class={{ "message-scroll": true, "message-scroll--wallpaper": Boolean(wallpaperUrl()) }}
                       style={wallpaperUrl() ? { "--chat-wallpaper": `url("${wallpaperUrl()}")` } : undefined}
                       ref={(element) => { scrollPane = element; }}
-                      role="region" aria-label="Message history" tabindex={0}>
+                      role="region" aria-label={t("messageHistory")} tabindex={0}>
                       <div class="message-list">
                         <Show when={jumped()}>
                           <button class="text-action history-action" type="button"
-                            onClick={() => { void openChat(chat(), undefined, true); }}>Back to latest messages</button>
+                            onClick={() => { void openChat(chat(), undefined, true); }}>{t("backToLatestMessages")}</button>
                         </Show>
                         <Show when={moreHistory()}>
                           <Show when={earlierError()}><p class="list-empty error-text" role="alert">{earlierError()}</p></Show>
                           <button class="text-action history-action" type="button" disabled={historyBusy()}
                             onClick={() => { void loadEarlier(); }}>
-                            {historyBusy() ? "Loading…" : earlierError() ? "Retry earlier messages" : "Load earlier messages"}
+                            {historyBusy() ? t("loading") : earlierError() ? t("retryEarlierMessages") : t("loadEarlierMessages")}
                           </button>
                         </Show>
                         <Show when={messages().length === 0 && !historyError()}>
-                          <p class="list-empty" role="status">{historyBusy() ? "Loading messages…" : "No messages yet."}</p>
+                          <p class="list-empty" role="status">{historyBusy() ? t("loadingMessages") : t("noMessagesYet")}</p>
                         </Show>
                         <Show when={indexConversation() === chat().id && !historyBusy() && messages().some(emptyIndex)}>
-                          <p class="list-empty" role="status">No indexed posts yet. Posts you send from this Personal folder will appear here.</p>
+                          <p class="list-empty" role="status">{t("noIndexedPostsYetPostsYouSendFromThis")}</p>
                         </Show>
                         <For each={messages()} keyed={(message) => message.id}>
                           {(message, index) => {
@@ -2095,11 +2099,11 @@ export function App() {
                                           showPoster={preferences().inlineImages} />
                                       </Show>
                                       <strong>{file().name}</strong>
-                                      <span>{file().kind} · {fileSize(file().size, preferences().fileSizeUnit)}</span>
+                                      <span>{fileKindLabel(file().kind)} · {fileSize(file().size, preferences().fileSizeUnit)}</span>
                                       <Show when={!message().protected}>
                                         <button class="text-action" type="button" disabled={downloading().has(file().id)}
                                           onClick={() => { void download(file()); }}>
-                                          {downloading().has(file().id) ? "Downloading…" : "Download"}
+                                          {downloading().has(file().id) ? t("downloading") : t("download")}
                                         </button>
                                       </Show>
                                     </div>}
@@ -2122,7 +2126,7 @@ export function App() {
                                     </a>}
                                   </Show>
                                   <time datetime={new Date(message().timestamp).toISOString()}>
-                                    {messageTime(message().timestamp)}{message().delivery ? ` · ${message().delivery}` : ""}
+                                    {messageTime(message().timestamp)}{message().delivery ? ` · ${t(message().delivery === "Sending" ? "sending2" : "failed")}` : ""}
                                   </time>
                                 </div>
                               </article>
@@ -2138,7 +2142,7 @@ export function App() {
                             <p class="list-empty error-text" role="alert">{failure().text}</p>
                             <button class="text-action" type="button" onClick={() => {
                               void openChat(chat(), failure().start, true);
-                            }}>Retry loading conversation</button>
+                            }}>{t("retryLoadingConversation")}</button>
                           </div>}
                         </Show>
                         <Show when={conversationError()}>
@@ -2148,15 +2152,15 @@ export function App() {
                     </div>
 
                     <Show when={chat().writable && !indexChats().has(chat().id)}
-                      fallback={<Show when={!indexChats().has(chat().id)}><p class="channel-note">Posting is unavailable in this chat.</p></Show>}>
+                      fallback={<Show when={!indexChats().has(chat().id)}><p class="channel-note">{t("postingIsUnavailableInThisChat")}</p></Show>}>
                       <form class="composer" onSubmit={(event) => { void sendMessage(event); }}>
                         <Show when={upload()}>
                           {(transfer) => <div class="upload-status" role="status">
                             <span>{transfer().item.file.name}</span>
                             <Show when={transfer().error} fallback={<>
-                              <progress max="100" value={transfer().percent} aria-label="Upload progress" />
-                              <span>{transfer().percent === undefined ? "Uploading…" :
-                                transfer().percent === 100 ? "Confirming…" : transfer().percent + "%"}</span>
+                              <progress max="100" value={transfer().percent} aria-label={t("uploadProgress")} />
+                              <span>{transfer().percent === undefined ? t("uploading") :
+                                transfer().percent === 100 ? t("confirming") : uiLanguage().formatNumber(transfer().percent! / 100, { style: "percent" })}</span>
                             </>}>
                               {(error) => <>
                                 <span class="error-text">{error()}</span>
@@ -2165,8 +2169,8 @@ export function App() {
                                     setAttachment(transfer().item.file, transfer().item.kind);
                                     updateDraft(transfer().caption);
                                     clearUpload(chat().id);
-                                  }}>Restore draft</button>
-                                <button type="button" class="text-action" onClick={() => clearUpload(chat().id)}>Dismiss</button>
+                                  }}>{t("restoreDraft")}</button>
+                                <button type="button" class="text-action" onClick={() => clearUpload(chat().id)}>{t("dismiss")}</button>
                               </>}
                             </Show>
                           </div>}
@@ -2176,26 +2180,26 @@ export function App() {
                             <span>{item().file.name} · {fileSize(item().file.size, preferences().fileSizeUnit)}</span>
                             <Show when={preferences().optimizePhotos && item().kind === "Photos" &&
                               item().file.type === "image/jpeg" && item().file.size >= 1024 * 1024}>
-                              <span>JPEG optimization on</span>
+                              <span>{t("jpegOptimizationOn")}</span>
                             </Show>
-                            <select aria-label="Send attachment as" value={item().kind} disabled={sending()}
+                            <select aria-label={t("sendAttachmentAs")} value={item().kind} disabled={sending()}
                               onChange={(event) => setAttachment(item().file, event.currentTarget.value as FileKind)}>
-                              <For each={fileKinds}>{(kind) => <option value={kind}>{kind}</option>}</For>
+                              <For each={fileKinds}>{(kind) => <option value={kind}>{fileKindLabel(kind)}</option>}</For>
                             </select>
                             <button class="text-action" type="button" disabled={sending()}
-                              onClick={() => setAttachment(undefined)}>Remove</button>
+                              onClick={() => setAttachment(undefined)}>{t("remove")}</button>
                           </div>}
                         </Show>
                         <div class="composer-line">
                           <label class="pane-button attach-button">
-                            Attach
-                            <input class="sr-only" type="file" disabled={sending() || Boolean(upload())} aria-label="Attach a file"
+                            {t("attach")}
+                            <input class="sr-only" type="file" disabled={sending() || Boolean(upload())} aria-label={t("attachAFile")}
                               onChange={(event) => {
                                 setAttachment(event.currentTarget.files?.[0]);
                                 event.currentTarget.value = "";
                               }} />
                           </label>
-                          <textarea rows="1" aria-label="Message" placeholder={attachment() ? "Add a caption…" : "Write a message…"} value={draft()}
+                          <textarea rows="1" aria-label={t("message")} placeholder={attachment() ? t("addACaption") : t("writeAMessage")} value={draft()}
                             onInput={(event) => { updateDraft(event.currentTarget.value, true); }}
                             onKeyDown={(event) => {
                               if (shouldSendOnEnter(preferences().enterSends, event)) {

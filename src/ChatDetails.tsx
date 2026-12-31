@@ -1,5 +1,6 @@
+import { t } from "./i18n";
 import { For, Show, createEffect, createSignal, onSettled } from "solid-js";
-import { fileSize } from "./inbox";
+import { fileKindLabel, fileSize } from "./localized-inbox";
 import type { FileSizeUnit } from "./interface-preferences";
 import { InlineImage } from "./InlineImage";
 import type { Message } from "./inbox";
@@ -20,14 +21,14 @@ export function PersonalFolderNameForm(props: {
     event.preventDefault();
     if (!props.busy && field) props.submit(field.value);
   }}>
-    <label>Folder name
+    <label>{t("folderName")}
       <input ref={(input) => { field = input; }} name="folder-name" type="text" defaultValue={props.value ?? ""}
         maxlength={80} required disabled={props.busy} />
     </label>
     <Show when={props.error}><p class="error-text" role="alert">{props.error}</p></Show>
     <div class="personal-folder-controls">
       <button class="text-action" type="submit" disabled={props.busy}>{props.action}</button>
-      <button class="text-action" type="button" disabled={props.busy} onClick={props.cancel}>Discard folder name</button>
+      <button class="text-action" type="button" disabled={props.busy} onClick={props.cancel}>{t("discardFolderName")}</button>
     </div>
   </form>;
 }
@@ -127,18 +128,18 @@ export function ChatDetails(props: {
       } else props.close();
     }}>
     <header class="details-heading">
-      <h2 id="chat-details-title">Chat details</h2>
-      <button id="close-chat-details" class="icon-button" type="button" aria-label="Close chat details" onClick={props.close}>
+      <h2 id="chat-details-title">{t("chatDetails")}</h2>
+      <button id="close-chat-details" class="icon-button" type="button" aria-label={t("closeChatDetails")} onClick={props.close}>
         <span class="icon icon--close" aria-hidden="true" />
       </button>
     </header>
     <div class="details-scroll">
-      <div class="details-actions" role="group" aria-label="Chat actions">
+      <div class="details-actions" role="group" aria-label={t("chatActions")}>
         <button class="pane-button" type="button" onClick={props.search}>
-          <span class="icon icon--search" aria-hidden="true" />Search chat
+          <span class="icon icon--search" aria-hidden="true" />{t("searchChat")}
         </button>
         <button class="pane-button" type="button" onClick={props.files}>
-          <span class="icon icon--file" aria-hidden="true" />Browse files
+          <span class="icon icon--file" aria-hidden="true" />{t("browseFiles")}
         </button>
       </div>
       <Show when={props.moveDestination}>
@@ -147,8 +148,8 @@ export function ChatDetails(props: {
             onToggle={(event) => {
               if (!event.currentTarget.open && !props.movePending) setCreating(false);
             }}>
-            <summary ref={(element) => { moveTrigger = element; }}>Move to folder…</summary>
-            <div aria-label="Move destination" role="group">
+            <summary ref={(element) => { moveTrigger = element; }}>{t("moveToFolder")}</summary>
+            <div aria-label={t("moveDestination")} role="group">
               <For each={props.personalFolders} keyed={(folder) => folder.id}>
                 {(folder) => {
                   const selected = () => {
@@ -158,18 +159,18 @@ export function ChatDetails(props: {
                   return <button type="button" aria-current={selected() ? "true" : undefined}
                     disabled={selected() || props.movePending}
                     onClick={() => move({ kind: "personal-folder", folderId: folder().id })}>
-                    {folder().name}{selected() ? " (current folder)" : ""}
+                    {folder().name}{selected() ? t("currentFolder") : ""}
                   </button>;
                 }}
               </For>
               <Show when={destination().kind !== "chat"}>
-                <button type="button" disabled={props.movePending} onClick={() => move({ kind: "chat" })}>Move to Chat</button>
+                <button type="button" disabled={props.movePending} onClick={() => move({ kind: "chat" })}>{t("moveToChat")}</button>
               </Show>
               <button ref={(element) => { createTrigger = element; }} type="button" disabled={props.movePending}
                 onClick={() => {
                   props.clearFolderError();
                   setCreating(true);
-                }}>Create folder…</button>
+                }}>{t("createFolder2")}</button>
             </div>
             <Show when={creating()}>
               <PersonalFolderNameForm action="Create folder and move chat" busy={props.movePending}
@@ -185,31 +186,31 @@ export function ChatDetails(props: {
             </Show>
           </details>
           <Show when={props.moveFailed}>
-            <p class="error-text" role="alert">Couldn’t move this chat. Try again.</p>
+            <p class="error-text" role="alert">{t("couldnTMoveThisChatTryAgain")}</p>
           </Show>
         </div>}
       </Show>
       <section class="details-section">
         <div class="details-section-heading">
-          <h3>Photos and videos</h3>
+          <h3>{t("photosAndVideos")}</h3>
         </div>
         <Show when={props.separateMedia}>
-          <div class="details-media-switch" role="group" aria-label="Media type">
+          <div class="details-media-switch" role="group" aria-label={t("mediaType")}>
             <For each={["Photos", "Videos"] as const}>
               {(type) => <button class="pane-button" type="button" aria-pressed={mediaType() === type ? "true" : "false"}
-                onClick={() => setMediaType(type)}>{type}</button>}
+                onClick={() => setMediaType(type)}>{fileKindLabel(type)}</button>}
             </For>
           </div>
         </Show>
-        <Show when={mediaLoading()}><p role="status">Loading media…</p></Show>
+        <Show when={mediaLoading()}><p role="status">{t("loadingMedia")}</p></Show>
         <Show when={mediaFailed()}>
-          <p role="alert">Media could not load.</p>
+          <p role="alert">{t("mediaCouldNotLoad")}</p>
           <button class="text-action" type="button" onClick={() => void loadMedia(props.separateMedia ? mediaType() : "Media")}>
-            Retry media
+            {t("retryMedia")}
           </button>
         </Show>
         <Show when={media().length} fallback={
-          <Show when={!mediaLoading() && !mediaFailed()}><p>No media here yet.</p></Show>
+          <Show when={!mediaLoading() && !mediaFailed()}><p>{t("noMediaHereYet")}</p></Show>
         }>
           <ul class="details-media">
             <For each={media()} keyed={(post) => post.id}>
@@ -220,7 +221,7 @@ export function ChatDetails(props: {
                   {(image) => <InlineImage client={props.client} image={image} alt="" />}
                 </Show>
                 <Show when={post().attachment?.kind === "Videos"}>
-                  <span class="tile-video" aria-hidden="true">Video</span>
+                  <span class="tile-video" aria-hidden="true">{t("video")}</span>
                 </Show>
               </button></li>}
             </For>
@@ -229,10 +230,10 @@ export function ChatDetails(props: {
       </section>
       <section class="details-section">
         <div class="details-section-heading">
-          <h3>Shared files</h3>
-          <button class="text-action" type="button" onClick={props.files}>See all</button>
+          <h3>{t("sharedFiles")}</h3>
+          <button class="text-action" type="button" onClick={props.files}>{t("seeAll")}</button>
         </div>
-        <Show when={documents().length} fallback={<Show when={!loading() && !failed()}><p>No documents yet.</p></Show>}>
+        <Show when={documents().length} fallback={<Show when={!loading() && !failed()}><p>{t("noDocumentsYet")}</p></Show>}>
           <ul class="details-list">
             <For each={documents()} keyed={(post) => post.id}>
               {(post) => <Show when={post().attachment}>
@@ -246,8 +247,8 @@ export function ChatDetails(props: {
         </Show>
       </section>
       <section class="details-section">
-        <div class="details-section-heading"><h3>Shared links</h3></div>
-        <Show when={links().length} fallback={<Show when={!loading() && !failed()}><p>No links yet.</p></Show>}>
+        <div class="details-section-heading"><h3>{t("sharedLinks")}</h3></div>
+        <Show when={links().length} fallback={<Show when={!loading() && !failed()}><p>{t("noLinksYet")}</p></Show>}>
           <ul class="details-list">
             <For each={links()} keyed={(post) => post.id}>
               {(post) => <Show when={post().links?.[0]}>
@@ -263,10 +264,10 @@ export function ChatDetails(props: {
           </ul>
         </Show>
       </section>
-      <Show when={loading()}><p class="list-empty" role="status">Loading shared items…</p></Show>
+      <Show when={loading()}><p class="list-empty" role="status">{t("loadingSharedItems")}</p></Show>
       <Show when={failed()}>
-        <p class="list-empty error-text" role="alert">Some shared items could not load.</p>
-        <button class="text-action" type="button" onClick={() => { void load(); }}>Retry shared items</button>
+        <p class="list-empty error-text" role="alert">{t("someSharedItemsCouldNotLoad")}</p>
+        <button class="text-action" type="button" onClick={() => { void load(); }}>{t("retrySharedItems")}</button>
       </Show>
     </div>
   </aside>;

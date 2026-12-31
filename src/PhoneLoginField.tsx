@@ -1,3 +1,4 @@
+import { t, uiLanguage } from "./i18n";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { findPhoneCountries, normalizePhoneNumber, phoneCountries } from "./phone-number";
 import type { CountryCode, PhoneCountry } from "./phone-number";
@@ -9,13 +10,13 @@ export function PhoneLoginField(props: {
   busy: boolean;
   error: boolean;
 }) {
-  const countries = phoneCountries(navigator.language);
+  const countries = createMemo(() => phoneCountries(uiLanguage().active().id));
   const [open, setOpen] = createSignal(false);
   const [query, setQuery] = createSignal("");
   const [highlight, setHighlight] = createSignal(0);
-  const matches = createMemo(() => findPhoneCountries(countries, query()));
+  const matches = createMemo(() => findPhoneCountries(countries(), query()));
   const active = () => matches()[highlight()];
-  const selected = () => countries.find(({ code }) => code === props.country);
+  const selected = () => countries().find(({ code }) => code === props.country);
   let trigger!: HTMLButtonElement;
   let phone!: HTMLInputElement;
   const optionId = (code: CountryCode) => `phone-country-${code}`;
@@ -32,7 +33,7 @@ export function PhoneLoginField(props: {
 
   function openPicker() {
     setQuery("");
-    const current = countries.findIndex(({ code }) => code === props.country);
+    const current = countries().findIndex(({ code }) => code === props.country);
     setHighlight(Math.max(0, current));
     setOpen(true);
   }
@@ -61,7 +62,7 @@ export function PhoneLoginField(props: {
   }
 
   return <>
-    <label id="phone-country-label" for="phone-country-trigger">Country or calling code</label>
+    <label id="phone-country-label" for="phone-country-trigger">{t("countryOrCallingCode")}</label>
     <div class="phone-country" onFocusOut={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
     }}>
@@ -76,7 +77,7 @@ export function PhoneLoginField(props: {
           }
         }}>
         <span id="phone-country-selection">
-          <Show when={selected()} fallback="Select country">
+          <Show when={selected()} fallback={t("selectCountry")}>
             {(country) => <>{country().name} <bdi dir="ltr">+{country().callingCode}</bdi></>}
           </Show>
         </span>
@@ -84,7 +85,7 @@ export function PhoneLoginField(props: {
       </button>
       <Show when={open()}>
         <div id="phone-country-picker" class="phone-country-picker">
-          <label for="phone-country-search">Search country or code</label>
+          <label for="phone-country-search">{t("searchCountryOrCode")}</label>
           <input ref={(element) => {
             requestAnimationFrame(() => {
               if (open() && element.isConnected) {
@@ -101,7 +102,7 @@ export function PhoneLoginField(props: {
               requestAnimationFrame(focusMatch);
             }} />
           <Show when={matches().length === 0}>
-            <p role="status">No matching countries. Try a country name or calling code.</p>
+            <p role="status">{t("noMatchingCountriesTryACountryNameOrCalling")}</p>
           </Show>
           <ul id="phone-country-matches" class="phone-country-matches" role="listbox" aria-labelledby="phone-country-label" tabindex={-1}>
             <For each={matches()}>
@@ -116,7 +117,7 @@ export function PhoneLoginField(props: {
         </div>
       </Show>
     </div>
-    <label for="credential">Phone number</label>
+    <label for="credential">{t("phoneNumber")}</label>
     <input ref={phone} id="credential" name="credential" type="tel" autocomplete="tel" dir="ltr"
       required aria-describedby={props.error ? "signin-error" : undefined}
       onInput={(event) => {

@@ -14,31 +14,55 @@ import {
 } from "./telegram";
 import { Avatar } from "./InlineImage";
 import { FolderSettings, type PersonalFolderActions } from "./FolderSettings";
+import { LanguageSettings } from "./LanguageSettings";
+import { t, uiLanguage } from "./i18n";
 import { InterfaceSettings } from "./InterfaceSettings";
 import type { FileSizeUnit, Preferences } from "./interface-preferences";
-import { fileSize } from "./inbox";
+import { fileSize } from "./localized-inbox";
+import type { TextKey } from "./locales/en";
 import { ThemeSettings } from "./ThemeSettings";
 import type { AppearanceSettings } from "./appearance";
 import type { Folder, FolderAppearance } from "./inbox";
 import type { PersonalFolder } from "./workspaces";
 
 const settings = {
-  inlineImages: "Load inline images",
-  linkPreviews: "Include link previews in messages I send",
-  optimizePhotos: "Reduce large JPEG photos before sending",
-  enterSends: "Press Enter to send",
+  inlineImages: "loadInlineImages",
+  linkPreviews: "includeLinkPreviewsInMessagesISend",
+  optimizePhotos: "reduceLargeJpegPhotosBeforeSending",
+  enterSends: "pressEnterToSend",
+} as const;
+
+const privacyFields: Array<{ key: PrivacySettingKey; label: TextKey; allowNobody: boolean }> = [
+  { key: "ShowPhoneNumber", label: "phoneNumber2", allowNobody: true },
+  { key: "AllowFindingByPhoneNumber", label: "findByPhoneNumber", allowNobody: false },
+  { key: "ShowStatus", label: "lastSeenOnline", allowNobody: true },
+  { key: "ShowProfilePhoto", label: "profilePhotos", allowNobody: true },
+  { key: "ShowBio", label: "bio", allowNobody: true },
+  { key: "ShowLinkInForwardedMessages", label: "forwardedMessages", allowNobody: true },
+  { key: "AllowCalls", label: "calls", allowNobody: true },
+  { key: "AllowChatInvites", label: "groupsChannels", allowNobody: true },
+];
+
+const connectionLabels: Record<string, TextKey> = {
+  Connected: "online", Connecting: "connecting", Offline: "offline", Syncing: "syncing",
 };
 
-const privacyFields: Array<{ key: PrivacySettingKey; label: string; allowNobody: boolean }> = [
-  { key: "ShowPhoneNumber", label: "Phone Number", allowNobody: true },
-  { key: "AllowFindingByPhoneNumber", label: "Find by Phone Number", allowNobody: false },
-  { key: "ShowStatus", label: "Last Seen & Online", allowNobody: true },
-  { key: "ShowProfilePhoto", label: "Profile Photos", allowNobody: true },
-  { key: "ShowBio", label: "Bio", allowNobody: true },
-  { key: "ShowLinkInForwardedMessages", label: "Forwarded Messages", allowNobody: true },
-  { key: "AllowCalls", label: "Calls", allowNobody: true },
-  { key: "AllowChatInvites", label: "Groups & Channels", allowNobody: true },
-];
+const pageLabels = {
+  "Menu": "menu",
+  "Edit Profile": "editProfile",
+  "Profile": "profile",
+  "Settings": "settings",
+  "Devices": "devices",
+  "Data and Storage": "dataAndStorage",
+  "Privacy and Security": "privacyAndSecurity",
+  "Themes and Chats": "themesAndChats",
+  "Interface": "interface",
+  "Language": "language",
+  "Chat Folders": "chatFolders",
+  "General Settings": "generalSettings",
+  "Notifications": "notifications",
+  "Log Out": "logOut",
+} satisfies Record<string, TextKey>;
 
 export type AccountPage = "Menu" | "Profile" | "Settings";
 
@@ -63,7 +87,7 @@ export function AccountMenu(props: {
   signOut(): void;
   busy: boolean;
 }) {
-  type Page = AccountPage | "Edit Profile" | "General Settings" | "Themes and Chats" | "Interface" | "Chat Folders" | "Data and Storage" | "Notifications" | "Privacy and Security" | "Devices" | "Log Out";
+  type Page = AccountPage | "Edit Profile" | "General Settings" | "Themes and Chats" | "Interface" | "Language" | "Chat Folders" | "Data and Storage" | "Notifications" | "Privacy and Security" | "Devices" | "Log Out";
   const [stack, setStack] = createSignal<Page[]>([]);
   const page = () => stack().at(-1) ?? props.page;
   const [storageError, setStorageError] = createSignal(false);
@@ -156,7 +180,7 @@ export function AccountMenu(props: {
     const data = new FormData(form);
     const field = (key: string) => String(data.get(key) ?? "").trim();
     const photo = data.get("photo") as File | null;
-    if (!field("first")) return setFailure("Enter your first name.");
+    if (!field("first")) return setFailure(t("enterYourFirstName"));
     setSaving(true);
     setFailure("");
     try {
@@ -178,7 +202,7 @@ export function AccountMenu(props: {
   function row(label: Page, path: string) {
     return <button type="button" class="account-row" onClick={() => navigate(label)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg>
-      {label}
+      {t(pageLabels[label])}
     </button>;
   }
 
@@ -188,13 +212,13 @@ export function AccountMenu(props: {
     if (event.key === "Escape" && !saving()) { event.preventDefault(); navigate(); }
   }}>
     <header>
-      <button class="account-action" type="button" aria-label="Back" disabled={saving()}
+      <button class="account-action account-back" type="button" aria-label={t("back")} disabled={saving()}
         ref={(node) => { backButton = node; }} onClick={() => navigate()}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7" /></svg>
       </button>
-      <h2 id="account-title">{page() === "Menu" ? "Menu" : page()}</h2>
+      <h2 id="account-title">{t(pageLabels[page()])}</h2>
       <Show when={page() === "Profile" || page() === "Settings"}>
-        <button class="account-action" type="button" aria-label="Edit Profile" title="Edit Profile" onClick={() => navigate("Edit Profile")}>
+        <button class="account-action" type="button" aria-label={t("editProfile")} title={t("editProfile")} onClick={() => navigate("Edit Profile")}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4" /></svg>
         </button>
       </Show>
@@ -207,18 +231,18 @@ export function AccountMenu(props: {
               <Avatar client={props.client} photo={props.account} name={props.account.name} />
             </span>
             <strong>{props.account.name}</strong>
-            <small>{props.connection === "Connected" ? "online" : props.connection}</small>
+            <small>{t(connectionLabels[props.connection] ?? "connecting")}</small>
           </div>
           <Show when={page() !== "Menu"}>
             <dl>
-              <Show when={props.account.phone}><dt>Phone</dt><dd>+{props.account.phone}</dd></Show>
-              <Show when={props.account.username}><dt>Username</dt><dd>@{props.account.username}</dd></Show>
-              <Show when={bio()}><dt>Bio</dt><dd>{bio()}</dd></Show>
-              <Show when={page() === "Profile"}><dt>Telegram ID</dt><dd>{props.account.id}</dd></Show>
+              <Show when={props.account.phone}><dt>{t("phone")}</dt><dd>+{props.account.phone}</dd></Show>
+              <Show when={props.account.username}><dt>{t("username")}</dt><dd>@{props.account.username}</dd></Show>
+              <Show when={bio()}><dt>{t("bio")}</dt><dd>{bio()}</dd></Show>
+              <Show when={page() === "Profile"}><dt>{t("telegramId")}</dt><dd>{props.account.id}</dd></Show>
             </dl>
           </Show>
         </section>
-        <nav class="account-group" aria-label="Account">
+        <nav class="account-group" aria-label={t("account")}>
           <Show when={page() === "Menu"}>
             {row("Profile", "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 5 0 0 1 16 0v2z")}
           </Show>
@@ -231,6 +255,7 @@ export function AccountMenu(props: {
             {row("Privacy and Security", "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3")}
             {row("Themes and Chats", "M12 3a9 9 0 0 0 0 18h1.5a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h6a3 3 0 0 0 3-3 7 7 0 0 0-9-7z")}
             {row("Interface", "M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-6 1v4")}
+            {row("Language", "M3 5h12m-6-2v2m-4 3c1 4 4 7 8 9m0-12c-1 6-5 10-10 12m10 4 5-11 5 11m-8-4h6")}
             {row("Chat Folders", "M3 7h6l2 2h10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")}
             {row("General Settings", "M4 5h16v12H9l-5 4zM8 9h8M8 13h5")}
             {row("Notifications", "M5 16V10a7 7 0 0 1 14 0v6l2 2H3zM10 21h4")}
@@ -240,47 +265,48 @@ export function AccountMenu(props: {
       </Show>
       <Show when={page() === "Edit Profile"}>
         <form class="account-group account-form" onSubmit={(event) => { event.preventDefault(); void save(event.currentTarget); }}>
-          <label>Profile photo (JPEG)<input type="file" name="photo" accept="image/jpeg" /></label>
-          <label>First name<input required name="first" maxlength="64" value={props.account.firstName ?? ""} /></label>
-          <label>Last name<input name="last" maxlength="64" value={props.account.lastName ?? ""} /></label>
-          <label>Bio<textarea name="bio" disabled={bio() === undefined} value={bio() ?? ""} /></label>
-          <label>Username<input name="username" autocomplete="off" value={props.account.editableUsername ?? ""} /></label>
-          <p>People can find you by your public username. Clear it to remove it.</p>
-          <button class="account-primary" type="submit" disabled={saving()}>{saving() ? "Saving…" : "Save"}</button>
+          <label>{t("profilePhotoJpeg")}<input type="file" name="photo" accept="image/jpeg" /></label>
+          <label>{t("firstName")}<input required name="first" maxlength="64" value={props.account.firstName ?? ""} /></label>
+          <label>{t("lastName")}<input name="last" maxlength="64" value={props.account.lastName ?? ""} /></label>
+          <label>{t("bio")}<textarea name="bio" disabled={bio() === undefined} value={bio() ?? ""} /></label>
+          <label>{t("username")}<input name="username" autocomplete="off" value={props.account.editableUsername ?? ""} /></label>
+          <p>{t("peopleCanFindYouByYourPublicUsernameClear")}</p>
+          <button class="account-primary" type="submit" disabled={saving()}>{saving() ? t("saving") : t("save")}</button>
         </form>
       </Show>
       <Show when={page() === "General Settings"}>
         <section class="account-group">
-          <h3 class="account-section-title">Messaging (this browser)</h3>
+          <h3 class="account-section-title">{t("messagingThisBrowser")}</h3>
           <For each={["enterSends", "linkPreviews"] as const}>
             {(key) => <label class="preference">
-              {settings[key]}
+              {t(settings[key])}
               <input type="checkbox" role="switch" checked={props.preferences[key]}
                 onChange={(event) => change(key, event.currentTarget.checked)} />
             </label>}
           </For>
-          <Show when={storageError()}><p role="alert">Changes apply to this session only.</p></Show>
+          <Show when={storageError()}><p role="alert">{t("changesApplyToThisSessionOnly")}</p></Show>
         </section>
         <ArchiveSection client={props.client} />
       </Show>
       <Show when={page() === "Data and Storage"}>
         <section class="account-group">
-          <h3 class="account-section-title">Media (this browser)</h3>
+          <h3 class="account-section-title">{t("mediaThisBrowser")}</h3>
           <For each={["inlineImages", "optimizePhotos"] as const}>
             {(key) => <label class="preference">
-              {settings[key]}
+              {t(settings[key])}
               <input type="checkbox" role="switch" checked={props.preferences[key]}
                 onChange={(event) => change(key, event.currentTarget.checked)} />
             </label>}
           </For>
-          <p>JPEG photos over 1 MB can be reduced to 1920 px on the longest side. Send as a document to keep the original.</p>
-          <Show when={storageError()}><p role="alert">Changes apply to this session only.</p></Show>
+          <p>{t("jpegPhotosOver1MbCanBeReducedTo")}</p>
+          <Show when={storageError()}><p role="alert">{t("changesApplyToThisSessionOnly")}</p></Show>
         </section>
         <StorageSection client={props.client} unit={props.preferences.fileSizeUnit} />
       </Show>
+      <Show when={page() === "Language"}><LanguageSettings /></Show>
       <Show when={page() === "Interface"}>
         <InterfaceSettings preferences={props.preferences} change={change} />
-        <Show when={storageError()}><p role="alert">Changes apply to this session only.</p></Show>
+        <Show when={storageError()}><p role="alert">{t("changesApplyToThisSessionOnly")}</p></Show>
       </Show>
       <Show when={page() === "Themes and Chats"}>
         <ThemeSettings
@@ -305,11 +331,11 @@ export function AccountMenu(props: {
       </Show>
       <Show when={page() === "Privacy and Security"}><Privacy client={props.client} /></Show>
       <Show when={page() === "Notifications"}>
-        <Notification client={props.client} scope="PrivateChats" label="Private Chats" />
-        <Notification client={props.client} scope="GroupChats" label="Groups" />
-        <Notification client={props.client} scope="ChannelChats" label="Channels" />
+        <Notification client={props.client} scope="PrivateChats" label={t("privateChats")} />
+        <Notification client={props.client} scope="GroupChats" label={t("groups")} />
+        <Notification client={props.client} scope="ChannelChats" label={t("channels")} />
         <section class="account-group">
-          <p>These defaults sync across Telegram. Individual chat overrides still apply. Turning notifications on clears an existing timed mute.</p>
+          <p>{t("theseDefaultsSyncAcrossTelegramIndividualChatOverridesStill")}</p>
         </section>
       </Show>
       <Show when={page() === "Devices"}>
@@ -320,49 +346,49 @@ export function AccountMenu(props: {
               fallback={
                 <button type="button" class="account-row danger" disabled={Boolean(terminatingId())}
                   onClick={() => setConfirmTerminateAll(true)}>
-                  Terminate all other sessions ({otherDevices().length})
+                  {t("terminateOtherSessionsCount", { count: uiLanguage().formatNumber(otherDevices().length) })}
                 </button>
               }
             >
-              <p>Sign out all {otherDevices().length} other active sessions?</p>
+              <p>{t(otherDevices().length === 1 ? "signOutOneSession" : "signOutOtherSessions", { count: uiLanguage().formatNumber(otherDevices().length) })}</p>
               <button type="button" class="account-row danger" disabled={Boolean(terminatingId())}
                 onClick={() => void terminateAllOther()}>
-                {terminatingId() === "all" ? "Terminating…" : "Confirm terminate all"}
+                {terminatingId() === "all" ? t("terminating") : t("confirmTerminateAll")}
               </button>
               <button type="button" class="account-row" disabled={Boolean(terminatingId())}
                 onClick={() => setConfirmTerminateAll(false)}>
-                Cancel
+                {t("cancel")}
               </button>
             </Show>
           </section>
         </Show>
         <section class="account-group">
-          <Show when={!devices() && !failure()}><p>Loading devices…</p></Show>
+          <Show when={!devices() && !failure()}><p>{t("loadingDevices")}</p></Show>
           <For each={devices() ?? []}>{(device) => <div class="account-device account-device-row">
             <div>
               <strong>{device.device_model}</strong>
               <p>{device.application_name} {device.application_version}</p>
-              <p>{[device.location, device.is_current ? "This device" : new Date(device.last_active_date * 1000).toLocaleString()].filter(Boolean).join(" · ")}</p>
+              <p>{[device.location, device.is_current ? t("thisDevice") : new Date(device.last_active_date * 1000).toLocaleString(uiLanguage().active().id)].filter(Boolean).join(" · ")}</p>
             </div>
             <Show when={!device.is_current}>
               <button type="button" class="account-chip danger" disabled={Boolean(terminatingId())}
                 onClick={() => void terminateSession(device.id)}>
-                {terminatingId() === device.id ? "Ending…" : "End"}
+                {terminatingId() === device.id ? t("ending") : t("end")}
               </button>
             </Show>
           </div>}</For>
-          <Show when={failure()}><button type="button" class="account-row" onClick={() => void loadDevices()}>Retry</button></Show>
+          <Show when={failure()}><button type="button" class="account-row" onClick={() => void loadDevices()}>{t("languageRetry")}</button></Show>
         </section>
       </Show>
       <Show when={page() === "Log Out"}>
         <section class="account-group">
-          <p>Log out of Telegram on this device?</p>
-          <button class="account-row danger" type="button" disabled={props.busy} onClick={props.signOut}>Log Out</button>
-          <button class="account-row" type="button" onClick={() => navigate()}>Cancel</button>
+          <p>{t("logOutOfTelegramOnThisDevice")}</p>
+          <button class="account-row danger" type="button" disabled={props.busy} onClick={props.signOut}>{t("logOut")}</button>
+          <button class="account-row" type="button" onClick={() => navigate()}>{t("cancel")}</button>
         </section>
       </Show>
       <Show when={bioError() && ["Profile", "Settings", "Edit Profile"].includes(page())}>
-        <button type="button" class="account-row" onClick={() => void loadBio()}>Couldn’t load bio. Retry</button>
+        <button type="button" class="account-row" onClick={() => void loadBio()}>{t("couldnTLoadBioRetry")}</button>
       </Show>
       <Show when={failure()}><p role="alert">{failure()}</p></Show>
     </div>
@@ -402,18 +428,18 @@ function ArchiveSection(props: { client: Telegram }) {
 
   return <section class="account-group">
     <h3 class="account-section-title">Archive & Chat List (synced)</h3>
-    <Show when={!state() && !failure()}><p>Loading archive settings…</p></Show>
+    <Show when={!state() && !failure()}><p>{t("loadingArchiveSettings")}</p></Show>
     <Show when={state()}>
       {(current) => <>
-        <label class="preference">Archive and mute new chats from non-contacts
+        <label class="preference">{t("archiveAndMuteNewChatsFromNonContacts")}
           <input type="checkbox" role="switch" disabled={pending()} checked={current().archiveAndMuteUnknown}
             onChange={(event) => void toggle("archiveAndMuteUnknown", event.currentTarget.checked)} />
         </label>
-        <label class="preference">Keep unmuted chats archived
+        <label class="preference">{t("keepUnmutedChatsArchived")}
           <input type="checkbox" role="switch" disabled={pending()} checked={current().keepUnmutedArchived}
             onChange={(event) => void toggle("keepUnmutedArchived", event.currentTarget.checked)} />
         </label>
-        <label class="preference">Keep archived chats from folders
+        <label class="preference">{t("keepArchivedChatsFromFolders")}
           <input type="checkbox" role="switch" disabled={pending()} checked={current().keepFoldersArchived}
             onChange={(event) => void toggle("keepFoldersArchived", event.currentTarget.checked)} />
         </label>
@@ -421,7 +447,7 @@ function ArchiveSection(props: { client: Telegram }) {
     </Show>
     <Show when={failure()}>
       <p role="alert">{failure()}</p>
-      <button class="account-row" type="button" onClick={() => void load()}>Retry</button>
+      <button class="account-row" type="button" onClick={() => void load()}>{t("languageRetry")}</button>
     </Show>
   </section>;
 }
@@ -451,26 +477,26 @@ function StorageSection(props: { client: Telegram; unit: FileSizeUnit }) {
   onSettled(() => { void load(); });
 
   return <section class="account-group">
-    <h3 class="account-section-title">Local Cache</h3>
-    <Show when={!usage() && !failure()}><p>Checking local storage…</p></Show>
+    <h3 class="account-section-title">{t("localCache")}</h3>
+    <Show when={!usage() && !failure()}><p>{t("checkingLocalStorage")}</p></Show>
     <Show when={usage()}>
       {(stats) => <>
         <div class="account-device">
-          <strong>Cached media</strong>
-          <p>{fileSize(stats().filesSize, props.unit, true)} across {stats().fileCount} {stats().fileCount === 1 ? "file" : "files"}</p>
+          <strong>{t("cachedMedia")}</strong>
+          <p>{t(stats().fileCount === 1 ? "sizeAcrossCountFile" : "sizeAcrossCountFiles", { size: fileSize(stats().filesSize, props.unit, true), count: uiLanguage().formatNumber(stats().fileCount) })}</p>
         </div>
         <div class="account-device">
-          <strong>Local message database</strong>
+          <strong>{t("localMessageDatabase")}</strong>
           <p>{fileSize(stats().databaseSize, props.unit, true)}</p>
         </div>
         <button type="button" class="account-row danger" disabled={busy()} onClick={() => void clearCache()}>
-          {busy() ? "Clearing cache…" : "Clear cached media"}
+          {busy() ? t("clearingCache") : t("clearCachedMedia")}
         </button>
       </>}
     </Show>
     <Show when={failure()}>
       <p role="alert">{failure()}</p>
-      <button class="account-row" type="button" onClick={() => void load()}>Retry</button>
+      <button class="account-row" type="button" onClick={() => void load()}>{t("languageRetry")}</button>
     </Show>
   </section>;
 }
@@ -534,66 +560,66 @@ function Privacy(props: { client: Telegram }) {
 
   return <>
     <Show when={!state() && !failure()}>
-      <section class="account-group"><p>Loading privacy settings…</p></section>
+      <section class="account-group"><p>{t("loadingPrivacySettings")}</p></section>
     </Show>
     <Show when={state()}>
       {(current) => <>
         <section class="account-group">
-          <h3 class="account-section-title">Security</h3>
+          <h3 class="account-section-title">{t("security")}</h3>
           <div class="account-device">
-            <strong>Two-Step Verification</strong>
-            <p>{current().twoStep ? "On" : "Off"}</p>
+            <strong>{t("twoStepVerification")}</strong>
+            <p>{current().twoStep ? t("on") : t("off")}</p>
           </div>
           <label class="account-select">
-            <span>Auto-delete new chats</span>
+            <span>{t("autoDeleteNewChats")}</span>
             <select disabled={busy()} value={String(current().autoDeleteSeconds)}
               onChange={(event) => void updateAutoDelete(Number(event.currentTarget.value))}>
-              <option value="0">Off</option>
-              <option value="86400">1 day</option>
-              <option value="604800">1 week</option>
-              <option value="2678400">1 month</option>
+              <option value="0">{t("off")}</option>
+              <option value="86400">{t("label1Day")}</option>
+              <option value="604800">{t("label1Week")}</option>
+              <option value="2678400">{t("label1Month")}</option>
             </select>
           </label>
           <label class="account-select">
-            <span>Delete account if away for</span>
+            <span>{t("deleteAccountIfAwayFor")}</span>
             <select disabled={busy()} value={String(current().accountTtlDays)}
               onChange={(event) => void updateAccountTtl(Number(event.currentTarget.value))}>
-              <option value="30">1 month</option>
-              <option value="90">3 months</option>
-              <option value="180">6 months</option>
-              <option value="365">1 year</option>
+              <option value="30">{t("label1Month")}</option>
+              <option value="90">{t("label3Months")}</option>
+              <option value="180">{t("label6Months")}</option>
+              <option value="365">{t("label1Year")}</option>
             </select>
           </label>
         </section>
         <section class="account-group">
-          <h3 class="account-section-title">Privacy</h3>
+          <h3 class="account-section-title">{t("privacy")}</h3>
           <For each={privacyFields}>
             {(field) => {
               const value = () => current().rules[field.key];
               return <label class="account-select">
-                <span>{field.label}</span>
+                <span>{t(field.label)}</span>
                 <select disabled={busy()} value={value()} onChange={(event) => {
                   const next = event.currentTarget.value as Exclude<PrivacyAudience, "Custom">;
                   if (next === "Everybody" || next === "My contacts" || next === "Nobody") {
                     void updateRule(field.key, next);
                   }
                 }}>
-                  <Show when={value() === "Custom"}><option value="Custom" disabled>Custom</option></Show>
-                  <option value="Everybody">Everybody</option>
-                  <option value="My contacts">My contacts</option>
-                  <Show when={field.allowNobody}><option value="Nobody">Nobody</option></Show>
+                  <Show when={value() === "Custom"}><option value="Custom" disabled>{t("custom")}</option></Show>
+                  <option value="Everybody">{t("everybody")}</option>
+                  <option value="My contacts">{t("myContacts")}</option>
+                  <Show when={field.allowNobody}><option value="Nobody">{t("nobody")}</option></Show>
                 </select>
               </label>;
             }}
           </For>
-          <p>Selecting a preset replaces custom per-user exceptions. Manage Two-Step Verification passwords in an official Telegram app.</p>
+          <p>{t("selectingAPresetReplacesCustomPerUserExceptionsManage")}</p>
         </section>
       </>}
     </Show>
     <Show when={failure()}>
       <section class="account-group">
         <p role="alert">{failure()}</p>
-        <button class="account-row" type="button" onClick={() => void load()}>Retry</button>
+        <button class="account-row" type="button" onClick={() => void load()}>{t("languageRetry")}</button>
       </section>
     </Show>
   </>;
@@ -625,23 +651,23 @@ function Notification(props: { client: Telegram; scope: NotificationScope; label
 
   return <section class="account-group">
     <h3 class="account-section-title">{props.label}</h3>
-    <Show when={!detail() && !failure()}><p>Loading…</p></Show>
+    <Show when={!detail() && !failure()}><p>{t("loading")}</p></Show>
     <Show when={detail()}>
       {(current) => <>
-        <label class="preference">Notifications
+        <label class="preference">{t("notifications")}
           <input type="checkbox" role="switch" disabled={pending()} checked={current().enabled}
             onChange={(event) => void update({ enabled: event.currentTarget.checked })} />
         </label>
-        <label class="preference">Show message preview
+        <label class="preference">{t("showMessagePreview")}
           <input type="checkbox" role="switch" disabled={pending()} checked={current().showPreview}
             onChange={(event) => void update({ showPreview: event.currentTarget.checked })} />
         </label>
         <Show when={props.scope === "GroupChats"}>
-          <label class="preference">Pinned messages
+          <label class="preference">{t("pinnedMessages")}
             <input type="checkbox" role="switch" disabled={pending()} checked={current().pinnedMessages}
               onChange={(event) => void update({ pinnedMessages: event.currentTarget.checked })} />
           </label>
-          <label class="preference">Mentions
+          <label class="preference">{t("mentions")}
             <input type="checkbox" role="switch" disabled={pending()} checked={current().mentions}
               onChange={(event) => void update({ mentions: event.currentTarget.checked })} />
           </label>
@@ -650,7 +676,7 @@ function Notification(props: { client: Telegram; scope: NotificationScope; label
     </Show>
     <Show when={failure()}>
       <p role="alert">{failure()}</p>
-      <button class="account-row" type="button" onClick={() => void load()}>Reload {props.label}</button>
+      <button class="account-row" type="button" onClick={() => void load()}>{t("reload")} {props.label}</button>
     </Show>
   </section>;
 }
