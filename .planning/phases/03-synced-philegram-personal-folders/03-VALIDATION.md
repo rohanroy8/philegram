@@ -50,7 +50,7 @@ The commands run from the repository root. The behavior-specific tests named in 
 | 03-09-03 | 8 | D-18 | T-03-09 | Localize settings and sync with a parity test seam | `npm test && npm run check` | Passed locally |
 | 03-10-01 | 9 | D-12–19 | T-03-10 | Render localized folder management and sync conflict choices | `npm test && npm run check` | Passed locally |
 | 03-10-02 | 9 | D-12–19 | T-03-10 | Finish localizing Themes, Interface and adapter errors | `npm test && npm run check` | Passed locally |
-| 03-11-01 | 10 | D-18 | T-03-11 | Publish a complete Mandarin Chinese catalog and exercise language switching | `npm test && npm run check` | Pending |
+| 03-11-01 | 10 | D-18 | T-03-11 | Publish a complete Mandarin Chinese catalog and exercise language switching | `npm test && npm run check` | Passed locally |
 | 03-11-02 | 10 | D-18 | T-03-11 | Provide Hindi, Spanish, Modern Standard Arabic, French and Bengali | `npm test && npm run check` | Pending |
 | 03-11-03 | 10 | D-18 | T-03-11 | Provide Portuguese, Indonesian, Urdu and Russian | `npm test && npm run check` | Pending |
 | 03-12-01 | 10 | D-18 | T-03-12 | Publish German and begin testing the second locale pack | `npm test && npm run check` | Pending |
@@ -96,3 +96,5 @@ Before applying the design, verify that the approved `logo.png`, `ideas/2.1.webp
 | Login and visual settings | D-07 through D-19 | Verify phone sign-in on preview, logo legibility, each exposed setting's effect and persistence, responsive layout and keyboard navigation, and long labels in a right-to-left locale. |
 
 **Approval** Pending until execution verifies the results.
+
+Simplified Chinese passed key and placeholder parity. Chromium verified keyboard selection in the normal Language page, setting persistence after reload, translated workspace and theme controls, original chat names, and layout at 280 CSS pixels. The full suite passed 68 tests.
