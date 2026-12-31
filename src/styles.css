@@ -578,10 +578,10 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
   border-radius: 10px;
 }
 
-.chat-row:hover { background: #282d36; }
+.chat-row:hover { background: color-mix(in srgb, var(--surface) 65%, var(--raised)); }
 .chat-row--active, .chat-row--active:hover {
   background: var(--raised);
-  border-color: #40495b;
+  border-color: var(--line);
 }
 
 .chat-row-main {
@@ -621,9 +621,9 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 .avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 .chat-row-info, .chat-row-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.chat-row-meta { align-self: stretch; justify-content: flex-start; align-items: flex-end; padding-top: 5px; }
+.chat-row-meta { align-items: flex-end; }
 .chat-title, .chat-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-title { font-size: 13px; font-weight: 650; }
+.chat-title { font-size: 14px; font-weight: 650; }
 .chat-preview { color: var(--muted); font-size: 11px; }
 [data-chat-list-style="three-lines"] .chat-preview {
   white-space: normal;
@@ -1268,7 +1268,7 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   min-width: 0;
-  border-left: 1px solid #343840;
+  border-inline-start: 1px solid var(--line);
   background: var(--rail);
 }
 @media (width < 1000px) {
@@ -1309,7 +1309,7 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
   justify-content: space-between;
   gap: 8px;
 }
-.details-heading { min-height: 63px; padding: 10px 12px 10px 15px; border-bottom: 1px solid #2a2c32; }
+.details-heading { min-height: 63px; padding: 10px 12px 10px 15px; border-bottom: 1px solid var(--line); }
 .details-heading h2 { font-size: 14px; font-weight: 700; }
 .details-heading .icon-button { border-color: transparent; }
 .details-scroll { padding: 13px 13px 16px; }
@@ -1339,7 +1339,7 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
   inset: auto 4px 4px auto;
   padding: 2px 4px;
   border-radius: 4px;
-  background: #131313e8;
+  background: var(--rail);
   color: var(--ink);
   font-size: 10px;
 }
@@ -1357,7 +1357,7 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
   color: var(--ink);
   text-align: left;
 }
-.details-item:hover { background: #252a34; }
+.details-item:hover { background: var(--surface); }
 .details-icon {
   display: grid;
   place-items: center;
@@ -1365,7 +1365,7 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
   height: 34px;
   border-radius: 9px;
   background: var(--raised);
-  color: #dce4fa;
+  color: var(--accent-text);
 }
 .details-item strong {
   display: -webkit-box;
@@ -1487,3 +1487,30 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 }
 .photo-viewer button:hover, .photo-viewer a:hover { background: #353b46; }
 .photo-viewer p { margin-bottom: 12px; }
+
+.shell.use-system-fonts {
+  font-family: system-ui, sans-serif;
+}
+
+.reduce-motion .connection-spinner { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .connection-spinner { animation: none; }
+}
+
+.details-actions, .details-media-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-end: 10px;
+}
+.details-actions .pane-button { flex: 1 1 auto; }
+.details-section { padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+
+.message-animation { display: grid; gap: 4px; justify-items: start; }
+.message-animation video, .message-animation img {
+  display: block;
+  max-width: min(100%, 400px);
+  max-height: 380px;
+  border-radius: 8px;
+  object-fit: contain;
+}

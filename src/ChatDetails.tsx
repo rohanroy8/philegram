@@ -1,5 +1,6 @@
-import { For, Show, createSignal, onSettled } from "solid-js";
-import { fileSize } from "./ChatFind";
+import { For, Show, createEffect, createSignal, onSettled } from "solid-js";
+import { fileSize } from "./inbox";
+import type { FileSizeUnit } from "./interface-preferences";
 import { InlineImage } from "./InlineImage";
 import type { Message } from "./inbox";
 import type { Telegram } from "./telegram";
@@ -33,6 +34,8 @@ export function PersonalFolderNameForm(props: {
 
 export function ChatDetails(props: {
   inlineImages: boolean;
+  separateMedia: boolean;
+  unit: FileSizeUnit;
   chatId: string;
   client: Telegram;
   inactive: boolean;
@@ -45,10 +48,15 @@ export function ChatDetails(props: {
   move(destination: FolderDestination): Promise<boolean>;
   createFolder(name: string): Promise<boolean>;
   close(): void;
+  search(): void;
   files(): void;
   open(message: string): void;
 }) {
   const [media, setMedia] = createSignal<Message[]>([]);
+  const [mediaType, setMediaType] = createSignal<"Photos" | "Videos">("Photos");
+  const [mediaLoading, setMediaLoading] = createSignal(true);
+  const [mediaFailed, setMediaFailed] = createSignal(false);
+  let mediaRequest = 0;
   const [documents, setDocuments] = createSignal<Message[]>([]);
   const [links, setLinks] = createSignal<Message[]>([]);
   const [loading, setLoading] = createSignal(true);
@@ -75,20 +83,37 @@ export function ChatDetails(props: {
     void load();
     return () => { disposed = true; };
   });
+  createEffect(() => props.separateMedia ? mediaType() : "Media", (type) => { void loadMedia(type); });
+
+  async function loadMedia(type: "Media" | "Photos" | "Videos") {
+    const request = ++mediaRequest;
+    setMedia([]);
+    setMediaLoading(true);
+    setMediaFailed(false);
+    try {
+      const page = await props.client.searchMessages(props.chatId, "", type, 0, 4);
+      if (!disposed && request === mediaRequest) {
+        setMedia(page.items.filter((post) => post.attachment &&
+          (type === "Media" || post.attachment.kind === type)));
+      }
+    } catch {
+      if (!disposed && request === mediaRequest) setMediaFailed(true);
+    } finally {
+      if (!disposed && request === mediaRequest) setMediaLoading(false);
+    }
+  }
 
   async function load() {
     setLoading(true);
     setFailed(false);
-    const [photos, files, urls] = await Promise.allSettled([
-      props.client.searchMessages(props.chatId, "", "Media", 0, 4),
+    const [files, urls] = await Promise.allSettled([
       props.client.searchMessages(props.chatId, "", "Documents", 0, 3),
       props.client.searchMessages(props.chatId, "", "Links", 0, 4),
     ]);
     if (disposed) return;
-    if (photos.status === "fulfilled") setMedia(photos.value.items.filter((post) => post.attachment));
     if (files.status === "fulfilled") setDocuments(files.value.items.filter((post) => post.attachment));
     if (urls.status === "fulfilled") setLinks(urls.value.items.filter((post) => post.links?.length));
-    setFailed([photos, files, urls].some((page) => page.status === "rejected"));
+    setFailed([files, urls].some((page) => page.status === "rejected"));
     setLoading(false);
   }
 
@@ -108,6 +133,14 @@ export function ChatDetails(props: {
       </button>
     </header>
     <div class="details-scroll">
+      <div class="details-actions" role="group" aria-label="Chat actions">
+        <button class="pane-button" type="button" onClick={props.search}>
+          <span class="icon icon--search" aria-hidden="true" />Search chat
+        </button>
+        <button class="pane-button" type="button" onClick={props.files}>
+          <span class="icon icon--file" aria-hidden="true" />Browse files
+        </button>
+      </div>
       <Show when={props.moveDestination}>
         {(destination) => <div class="workspace-move">
           <details class="chat-move-destinations" ref={(element) => { moveMenu = element; }}
@@ -160,7 +193,24 @@ export function ChatDetails(props: {
         <div class="details-section-heading">
           <h3>Photos and videos</h3>
         </div>
-        <Show when={media().length} fallback={<Show when={!loading() && !failed()}><p>No photos or videos yet.</p></Show>}>
+        <Show when={props.separateMedia}>
+          <div class="details-media-switch" role="group" aria-label="Media type">
+            <For each={["Photos", "Videos"] as const}>
+              {(type) => <button class="pane-button" type="button" aria-pressed={mediaType() === type ? "true" : "false"}
+                onClick={() => setMediaType(type)}>{type}</button>}
+            </For>
+          </div>
+        </Show>
+        <Show when={mediaLoading()}><p role="status">Loading media…</p></Show>
+        <Show when={mediaFailed()}>
+          <p role="alert">Media could not load.</p>
+          <button class="text-action" type="button" onClick={() => void loadMedia(props.separateMedia ? mediaType() : "Media")}>
+            Retry media
+          </button>
+        </Show>
+        <Show when={media().length} fallback={
+          <Show when={!mediaLoading() && !mediaFailed()}><p>No media here yet.</p></Show>
+        }>
           <ul class="details-media">
             <For each={media()} keyed={(post) => post.id}>
               {(post) => <li><button type="button" class="details-tile" onClick={() => props.open(post().id)}
@@ -188,7 +238,7 @@ export function ChatDetails(props: {
               {(post) => <Show when={post().attachment}>
                 {(file) => <li><button class="details-item" type="button" onClick={() => props.open(post().id)}>
                   <span class="details-icon"><span class="icon icon--file" aria-hidden="true" /></span>
-                  <span><strong>{file().name}</strong><small>{fileSize(file().size)}</small></span>
+                  <span><strong>{file().name}</strong><small>{fileSize(file().size, props.unit)}</small></span>
                 </button></li>}
               </Show>}
             </For>

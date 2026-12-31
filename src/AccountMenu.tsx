@@ -14,6 +14,9 @@ import {
 } from "./telegram";
 import { Avatar } from "./InlineImage";
 import { FolderSettings, type PersonalFolderActions } from "./FolderSettings";
+import { InterfaceSettings } from "./InterfaceSettings";
+import type { FileSizeUnit, Preferences } from "./interface-preferences";
+import { fileSize } from "./inbox";
 import { ThemeSettings } from "./ThemeSettings";
 import type { AppearanceSettings } from "./appearance";
 import type { Folder, FolderAppearance } from "./inbox";
@@ -37,32 +40,7 @@ const privacyFields: Array<{ key: PrivacySettingKey; label: string; allowNobody:
   { key: "AllowChatInvites", label: "Groups & Channels", allowNobody: true },
 ];
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB"];
-  let value = bytes / 1024;
-  let index = 0;
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024;
-    index += 1;
-  }
-  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[index]}`;
-}
-
-export type Preferences = Record<keyof typeof settings, boolean>;
 export type AccountPage = "Menu" | "Profile" | "Settings";
-
-export function readPreferences(id?: string): Preferences {
-  const defaults = { inlineImages: true, linkPreviews: true, optimizePhotos: false, enterSends: true };
-  if (!id) return defaults;
-  try {
-    const saved = JSON.parse(localStorage.getItem(`philegram.preferences.${id}`) ?? "{}");
-    for (const key of Object.keys(settings) as Array<keyof Preferences>) {
-      if (typeof saved[key] === "boolean") defaults[key] = saved[key];
-    }
-  } catch { /* Use defaults when browser storage is unavailable. */ }
-  return defaults;
-}
 
 export function AccountMenu(props: {
   client: Telegram;
@@ -85,7 +63,7 @@ export function AccountMenu(props: {
   signOut(): void;
   busy: boolean;
 }) {
-  type Page = AccountPage | "Edit Profile" | "General Settings" | "Themes and Chats" | "Chat Folders" | "Data and Storage" | "Notifications" | "Privacy and Security" | "Devices" | "Log Out";
+  type Page = AccountPage | "Edit Profile" | "General Settings" | "Themes and Chats" | "Interface" | "Chat Folders" | "Data and Storage" | "Notifications" | "Privacy and Security" | "Devices" | "Log Out";
   const [stack, setStack] = createSignal<Page[]>([]);
   const page = () => stack().at(-1) ?? props.page;
   const [storageError, setStorageError] = createSignal(false);
@@ -164,8 +142,8 @@ export function AccountMenu(props: {
     if (next === "Devices") void loadDevices();
   }
 
-  function change(key: keyof Preferences, checked: boolean) {
-    const preferences = { ...props.preferences, [key]: checked };
+  function change<K extends keyof Preferences>(key: K, value: Preferences[K]) {
+    const preferences = { ...props.preferences, [key]: value };
     props.update(preferences);
     try {
       localStorage.setItem(`philegram.preferences.${props.account.id}`, JSON.stringify(preferences));
@@ -252,6 +230,7 @@ export function AccountMenu(props: {
             {row("Data and Storage", "M12 3v9h9A9 9 0 1 1 12 3M15 3v6h6a8 8 0 0 0-6-6")}
             {row("Privacy and Security", "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3")}
             {row("Themes and Chats", "M12 3a9 9 0 0 0 0 18h1.5a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h6a3 3 0 0 0 3-3 7 7 0 0 0-9-7z")}
+            {row("Interface", "M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-6 1v4")}
             {row("Chat Folders", "M3 7h6l2 2h10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")}
             {row("General Settings", "M4 5h16v12H9l-5 4zM8 9h8M8 13h5")}
             {row("Notifications", "M5 16V10a7 7 0 0 1 14 0v6l2 2H3zM10 21h4")}
@@ -297,7 +276,11 @@ export function AccountMenu(props: {
           <p>JPEG photos over 1 MB can be reduced to 1920 px on the longest side. Send as a document to keep the original.</p>
           <Show when={storageError()}><p role="alert">Changes apply to this session only.</p></Show>
         </section>
-        <StorageSection client={props.client} />
+        <StorageSection client={props.client} unit={props.preferences.fileSizeUnit} />
+      </Show>
+      <Show when={page() === "Interface"}>
+        <InterfaceSettings preferences={props.preferences} change={change} />
+        <Show when={storageError()}><p role="alert">Changes apply to this session only.</p></Show>
       </Show>
       <Show when={page() === "Themes and Chats"}>
         <ThemeSettings
@@ -443,7 +426,7 @@ function ArchiveSection(props: { client: Telegram }) {
   </section>;
 }
 
-function StorageSection(props: { client: Telegram }) {
+function StorageSection(props: { client: Telegram; unit: FileSizeUnit }) {
   const [usage, setUsage] = createSignal<StorageUsage>();
   const [busy, setBusy] = createSignal(true);
   const [failure, setFailure] = createSignal("");
@@ -474,11 +457,11 @@ function StorageSection(props: { client: Telegram }) {
       {(stats) => <>
         <div class="account-device">
           <strong>Cached media</strong>
-          <p>{formatBytes(stats().filesSize)} across {stats().fileCount} {stats().fileCount === 1 ? "file" : "files"}</p>
+          <p>{fileSize(stats().filesSize, props.unit, true)} across {stats().fileCount} {stats().fileCount === 1 ? "file" : "files"}</p>
         </div>
         <div class="account-device">
           <strong>Local message database</strong>
-          <p>{formatBytes(stats().databaseSize)}</p>
+          <p>{fileSize(stats().databaseSize, props.unit, true)}</p>
         </div>
         <button type="button" class="account-row danger" disabled={busy()} onClick={() => void clearCache()}>
           {busy() ? "Clearing cache…" : "Clear cached media"}

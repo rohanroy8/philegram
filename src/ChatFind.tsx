@@ -1,20 +1,15 @@
 import { For, Show, createSignal, onSettled } from "solid-js";
 import type { Attachment, FileKind, Message } from "./inbox";
-import { chatTime } from "./inbox";
+import type { FileSizeUnit } from "./interface-preferences";
+import { chatTime, fileSize } from "./inbox";
 import { errorText, type Telegram } from "./telegram";
 
 export const fileKinds: FileKind[] = ["Documents", "Photos", "Videos", "Audio"];
 
-export function fileSize(size: number) {
-  if (!size) return "Size unavailable";
-  const units = ["B", "KB", "MB", "GB"];
-  const power = Math.min(units.length - 1, Math.floor(Math.log(size) / Math.log(1024)));
-  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(size / 1024 ** power)} ${units[power]}`;
-}
-
 export function ChatFind(props: {
   chatId: string;
   mode: "Search" | "Files";
+  unit: FileSizeUnit;
   client: Telegram;
   downloading: ReadonlySet<number>;
   open(id: string): void;
@@ -113,7 +108,7 @@ export function ChatFind(props: {
             <div>
               <strong class={{ "result-snippet": !row().attachment }}>{row().attachment?.name || row().text}</strong>
               <small>{[chatTime(row().timestamp), row().sender,
-                row().attachment ? fileSize(row().attachment!.size) : ""].filter(Boolean).join(" · ")}</small>
+                row().attachment ? fileSize(row().attachment!.size, props.unit) : ""].filter(Boolean).join(" · ")}</small>
               <Show when={row().attachment && row().text}>
                 <p class="result-snippet result-caption">{row().text}</p>
               </Show>

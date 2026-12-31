@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
 import {
-  allChats, archiveChats, chatTime, messageDay, messageTime, stripEmoji,
+  allChats, archiveChats, chatTime, fileSize, messageDay, messageTime, stripEmoji,
   type Attachment, type Chat, type FileKind, type Folder, type FolderAppearance, type FolderUnreadCounts, type Message,
 } from "./inbox";
 import {
@@ -8,16 +8,17 @@ import {
 } from "./telegram";
 
 import { emptyIndex, FolderIndex, isIndexPost, originalTarget, originalUrl } from "./folder-index";
-import { AccountMenu, readPreferences, type AccountPage } from "./AccountMenu";
+import { AccountMenu, type AccountPage } from "./AccountMenu";
 import { defaultFolderAppearance, readFolderAppearance, type PersonalFolderActions } from "./FolderSettings";
 import {
   appearanceCssVars, defaultAppearance, nextNightBoundaryMs, readAppearance, resolveActiveTheme,
   type AppearanceSettings,
 } from "./appearance";
 import { deleteWallpaper, readWallpaper, saveWallpaper } from "./theme-wallpaper";
-import { Avatar, InlineImage, PhotoMessage } from "./InlineImage";
+import { readPreferences, shouldSendOnEnter } from "./interface-preferences";
+import { AnimationMessage, Avatar, InlineImage, PhotoMessage } from "./InlineImage";
 import { ChatDetails, PersonalFolderNameForm } from "./ChatDetails";
-import { ChatFind, fileKinds, fileSize } from "./ChatFind";
+import { ChatFind, fileKinds } from "./ChatFind";
 import { PhoneLoginField } from "./PhoneLoginField";
 import { PersonalSync } from "./PersonalSync";
 import { IndexedWorkspaceJournal, WorkspaceSync, WorkspaceSyncTransport } from "./workspace-sync";
@@ -64,6 +65,7 @@ function ChatRow(props: {
   chat: Chat;
   client: Telegram;
   active: boolean;
+  showPreview: boolean;
   open: () => void;
 }) {
   return (
@@ -73,7 +75,7 @@ function ChatRow(props: {
         <ChatAvatar chat={props.chat} client={props.client} />
         <span class="chat-row-info">
           <span class="chat-title">{props.chat.title}</span>
-          <span class="chat-preview">{props.chat.preview || props.chat.kind}</span>
+          <Show when={props.showPreview}><span class="chat-preview">{props.chat.preview || props.chat.kind}</span></Show>
         </span>
         <span class="chat-row-meta">
           <time datetime={props.chat.timestamp ? new Date(props.chat.timestamp).toISOString() : undefined}>
@@ -109,6 +111,8 @@ export function App() {
   const [account, setAccount] = createSignal<Account>({ id: "", name: "" });
   const [accountPage, setAccountPage] = createSignal<AccountPage>();
   const [preferences, setPreferences] = createSignal(readPreferences());
+  const [systemReducedMotion, setSystemReducedMotion] = createSignal(false);
+  const reducedMotion = () => preferences().reduceMotion || systemReducedMotion();
   const [connection, setConnection] = createSignal("Connected");
   const [offline, setOffline] = createSignal(typeof navigator !== "undefined" && !navigator.onLine);
   const [connectionNotice, setConnectionNotice] = createSignal("");
@@ -334,6 +338,10 @@ export function App() {
 
   onSettled(() => {
     const wide = window.matchMedia(detailsBreakpoint);
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const updateMotion = () => setSystemReducedMotion(motionQuery.matches);
+    updateMotion();
+    motionQuery.addEventListener("change", updateMotion);
     const schemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
     const updateSystemScheme = () => setSystemDark(schemeQuery.matches);
     const updateNightOnWake = () => {
@@ -405,6 +413,7 @@ export function App() {
       workspaceSync?.stop();
       workspaceJournal?.close();
       wide.removeEventListener("change", updateWorkspaceWidth);
+      motionQuery.removeEventListener("change", updateMotion);
       schemeQuery.removeEventListener("change", updateSystemScheme);
       document.removeEventListener("visibilitychange", updateNightOnWake);
       if (nightTimer !== undefined) window.clearTimeout(nightTimer);
@@ -1315,6 +1324,11 @@ export function App() {
     requestAnimationFrame(() => document.getElementById("tool-details")?.focus({ preventScroll: true }));
   }
 
+  function findFromDetails(mode: "Search" | "Files") {
+    setCompactDetails(false);
+    setFindMode(mode);
+  }
+
   function toggleDetails() {
     if (detailsChat()) {
       closeDetails();
@@ -1618,7 +1632,8 @@ export function App() {
 
   return (
     <div
-      class={{ shell: true, "shell--workspace": auth() === "ready" }}
+      class={{ shell: true, "shell--workspace": auth() === "ready",
+        "use-system-fonts": preferences().systemFonts, "reduce-motion": reducedMotion() }}
       style={auth() === "ready" ? shellThemeStyle() : undefined}
       data-chat-list-style={appearance().chatListStyle}
     >
@@ -1904,7 +1919,7 @@ export function App() {
             <div class="sidebar-scroll">
               <ul class="chat-list">
                 <For each={matchingChats()} keyed={(chat) => chat.id}>
-                  {(chat) => <ChatRow client={telegram!} chat={chat()} active={activeId() === chat().id}
+                  {(chat) => <ChatRow client={telegram!} chat={chat()} active={activeId() === chat().id} showPreview={preferences().chatPreviews}
                     open={() => { void openChat(chat()); }} />}
                 </For>
               </ul>
@@ -2069,11 +2084,18 @@ export function App() {
                                   </Show>
                                   <Show when={!photo() && message().attachment}>
                                     {(file) => <div class="message-attachment">
-                                      <Show when={preferences().inlineImages && !message().delivery && file().image} keyed>
-                                        {(image) => <InlineImage client={telegram!} image={image} alt={file().name} />}
+                                      <Show when={!message().delivery && file().animation} fallback={
+                                        <Show when={preferences().inlineImages && !message().delivery && file().image} keyed>
+                                          {(image) => <InlineImage client={telegram!} image={image} alt={file().name} />}
+                                        </Show>
+                                      }>
+                                        <AnimationMessage client={telegram!} file={file()}
+                                          active={!findMode() && !accountPage() && !detailsOverlay()}
+                                          autoPlay={preferences().inlineImages && preferences().autoplayGifs && !reducedMotion()}
+                                          showPoster={preferences().inlineImages} />
                                       </Show>
                                       <strong>{file().name}</strong>
-                                      <span>{file().kind} · {fileSize(file().size)}</span>
+                                      <span>{file().kind} · {fileSize(file().size, preferences().fileSizeUnit)}</span>
                                       <Show when={!message().protected}>
                                         <button class="text-action" type="button" disabled={downloading().has(file().id)}
                                           onClick={() => { void download(file()); }}>
@@ -2151,7 +2173,7 @@ export function App() {
                         </Show>
                         <Show when={attachment()}>
                           {(item) => <div class="attachment-draft">
-                            <span>{item().file.name} · {fileSize(item().file.size)}</span>
+                            <span>{item().file.name} · {fileSize(item().file.size, preferences().fileSizeUnit)}</span>
                             <Show when={preferences().optimizePhotos && item().kind === "Photos" &&
                               item().file.type === "image/jpeg" && item().file.size >= 1024 * 1024}>
                               <span>JPEG optimization on</span>
@@ -2176,7 +2198,7 @@ export function App() {
                           <textarea rows="1" aria-label="Message" placeholder={attachment() ? "Add a caption…" : "Write a message…"} value={draft()}
                             onInput={(event) => { updateDraft(event.currentTarget.value, true); }}
                             onKeyDown={(event) => {
-                              if (preferences().enterSends && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+                              if (shouldSendOnEnter(preferences().enterSends, event)) {
                                 event.preventDefault();
                                 event.currentTarget.form?.requestSubmit();
                               }
@@ -2192,6 +2214,7 @@ export function App() {
                   <Show when={findMode()} keyed>
                     {(mode) => <div class="conversation-tools">
                       <ChatFind chatId={chat().id} mode={mode} client={telegram!} downloading={downloading()}
+                        unit={preferences().fileSizeUnit}
                         open={(message) => { void openChat(chat(), { message }); }} download={(file) => { void download(file); }}
                         close={closeFind} />
                       <Show when={conversationError()}>
@@ -2204,11 +2227,13 @@ export function App() {
             </Show>
           </section>
           <Show when={detailsChat()} keyed>
-            {(id) => <ChatDetails inlineImages={preferences().inlineImages} chatId={id} client={telegram!} close={closeDetails}
+            {(id) => <ChatDetails inlineImages={preferences().inlineImages} unit={preferences().fileSizeUnit}
+              separateMedia={preferences().separateMedia} chatId={id} client={telegram!} close={closeDetails}
               inactive={Boolean(accountPage())} moveDestination={moveDestination(id)} personalFolders={personalFolders()}
               movePending={movePending()} moveFailed={moveError() === id} createFolderError={folderOperationError()}
               clearFolderError={() => setFolderOperationError("")} move={(destination) => moveChat(id, destination)}
-              createFolder={(name) => savePersonalFolder(name, id)} files={() => { setCompactDetails(false); setFindMode("Files"); }}
+              createFolder={(name) => savePersonalFolder(name, id)}
+              search={() => findFromDetails("Search")} files={() => findFromDetails("Files")}
               open={(message) => {
                 setCompactDetails(false);
                 const chat = active();

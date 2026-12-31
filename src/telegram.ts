@@ -27,6 +27,7 @@ type TdContent = TdObject & {
   document?: TdMedia & { document: TdFile };
   photo?: TdPhoto;
   video?: TdMedia & { video: TdFile };
+  animation?: TdMedia & { animation: TdFile };
   link_preview?: TdLinkPreview;
   is_secret?: boolean;
   has_spoiler?: boolean;
@@ -409,20 +410,22 @@ function linkCard(preview?: TdLinkPreview): LinkPreview | undefined {
 function fileInfo(content: TdContent, id: string): Attachment | undefined {
   const photo = content.photo?.sizes.reduce<{ photo: TdFile; width: number; height: number } | undefined>(
     (largest, size) => !largest || size.width * size.height > largest.width * largest.height ? size : largest, undefined);
-  const item = photo ? undefined : content.document ?? content.video ?? content.audio;
-  const file = photo?.photo ?? content.document?.document ?? content.video?.video ?? content.audio?.audio;
+  const item = photo ? undefined : content.document ?? content.video ?? content.animation ?? content.audio;
+  const file = photo?.photo ?? content.document?.document ?? content.video?.video ?? content.animation?.animation ?? content.audio?.audio;
   if (!file) return;
-  const kind = photo ? "Photos" : content.document ? "Documents" : content.video ? "Videos" : "Audio";
+  const kind = photo ? "Photos" : content.document || content.animation ? "Documents" : content.video ? "Videos" : "Audio";
   const hidden = content.is_secret || content.has_spoiler;
+  const gif = item?.mime_type === "image/gif" || /\.gif$/i.test(item?.file_name ?? "");
+  const animation = hidden ? undefined : gif ? "gif" : content.animation ? "video" : undefined;
   let image = hidden ? undefined : previewImage(content.photo, item);
   const imageDocument = content.document && (/^image\/(jpeg|png|webp|gif|avif)$/i.test(item?.mime_type ?? "") ||
     /\.(jpe?g|png|webp|gif|avif)$/i.test(item?.file_name ?? ""));
-  if (!hidden && !image && imageDocument && file.size > 0 && file.size <= 3 * 1024 * 1024) {
+  if (!hidden && !image && imageDocument && !animation && file.size > 0 && file.size <= 3 * 1024 * 1024) {
     image = { id: file.id, width: 4, height: 3 };
   }
   return { id: file.id, kind, name: item?.file_name || (photo ? `Photo-${id}.jpg` : `${kind.slice(0, -1)}-${id}`),
     size: file.size || file.expected_size, mime: item?.mime_type || (photo ? "image/jpeg" : ""),
-    image, isImage: !hidden && Boolean(photo || imageDocument) };
+    image, animation, isImage: !hidden && Boolean(photo || imageDocument) };
 }
 
 const mediaLabels: Record<string, string> = {

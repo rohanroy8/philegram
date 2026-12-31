@@ -141,3 +141,71 @@ function PhotoViewer(props: {
     </Show>
   </dialog>;
 }
+
+export function AnimationMessage(props: {
+  file: Attachment;
+  client: Telegram;
+  active: boolean;
+  autoPlay: boolean;
+  showPoster: boolean;
+}) {
+  const [visible, setVisible] = createSignal(false);
+  const [play, setPlay] = createSignal<boolean>();
+  let frame: HTMLDivElement | undefined;
+  let intersecting = false;
+
+  onSettled(() => {
+    const update = () => setVisible(intersecting && document.visibilityState === "visible");
+    const observer = new IntersectionObserver(([entry]) => {
+      intersecting = entry.isIntersecting;
+      update();
+    });
+    if (frame) observer.observe(frame);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", update);
+    };
+  });
+
+  const wantsPlayback = () => play() ?? props.autoPlay;
+  return <div class="message-animation" ref={(element) => { frame = element; }}>
+    <Show when={visible() && props.active && wantsPlayback() && props.file.id} keyed fallback={
+      <Show when={props.showPoster && props.file.image} keyed>
+        {(image) => <InlineImage client={props.client} image={image} alt="" />}
+      </Show>
+    }>
+      {(id) => <AnimationPlayback fileId={id} client={props.client} video={props.file.animation === "video"}
+        name={props.file.name} />}
+    </Show>
+    <button class="text-action" type="button" onClick={() => setPlay(!wantsPlayback())}>
+      {wantsPlayback() ? "Stop GIF" : "Play GIF"}
+    </button>
+  </div>;
+}
+
+function AnimationPlayback(props: { fileId: number; client: Telegram; video: boolean; name: string }) {
+  const [source, setSource] = createSignal<string>();
+  const [failed, setFailed] = createSignal(false);
+  onSettled(() => {
+    let disposed = false;
+    let url: string | undefined;
+    void props.client.download({ id: props.fileId }, 4).then((blob) => {
+      if (disposed) return;
+      if (props.video && !blob.type) blob = new Blob([blob], { type: "video/mp4" });
+      url = URL.createObjectURL(blob);
+      setSource(url);
+    }).catch(() => { if (!disposed) setFailed(true); });
+    return () => {
+      disposed = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  });
+  return <Show when={!failed()} fallback={<span role="status">GIF unavailable</span>}>
+    <Show when={source()} fallback={<span role="status">Loading GIF…</span>}>
+      {(url) => props.video
+        ? <video src={url()} autoplay muted loop playsinline aria-label={props.name} onError={() => setFailed(true)} />
+        : <img src={url()} alt={props.name} onError={() => setFailed(true)} />}
+    </Show>
+  </Show>;
+}

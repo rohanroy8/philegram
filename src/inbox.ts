@@ -1,3 +1,5 @@
+import type { FileSizeUnit } from "./interface-preferences";
+
 export type ChatKind = "Direct chat" | "Group" | "Channel";
 
 export const allChats = "all";
@@ -48,6 +50,21 @@ export interface RecommendedTelegramFolder {
   flags: TelegramFolderFlags;
 }
 export type FileKind = "Documents" | "Photos" | "Videos" | "Audio";
+
+export function fileSize(size: number, unit: FileSizeUnit, knownZero = false): string {
+  if (!Number.isFinite(size) || size < 0 || (!size && !knownZero)) return "Size unavailable";
+  const [base, units] = unit === "binary"
+    ? [1024, ["B", "KiB", "MiB", "GiB", "TiB"]] as const
+    : [1000, ["B", "kB", "MB", "GB", "TB"]] as const;
+  let power = 0;
+  let value = size;
+  while (value >= base && power < units.length - 1) {
+    value /= base;
+    power += 1;
+  }
+  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)} ${units[power]}`;
+}
+
 export interface PreviewImage {
   id: number;
   width: number;
@@ -69,6 +86,7 @@ export interface Attachment {
   mime: string;
   isImage: boolean;
   image?: PreviewImage;
+  animation?: "gif" | "video";
 }
 export interface MessageLink { offset: number; length: number; url: string }
 
