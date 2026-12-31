@@ -25,6 +25,8 @@ describe("Language catalog loading", () => {
 
   it("loads every registered leading catalog and checks representative translated text", async () => {
     const language = createLanguage(leadingPack);
+    assert.deepEqual(leadingPack.map(({ id }) => id),
+      ["zh-Hans", "hi", "es", "ar", "fr", "bn", "pt-BR", "id", "ur", "ru"]);
     for (const pack of leadingPack) {
       assert.equal(await language.select(pack.id), true, pack.id);
       assert.equal(language.active().direction, pack.direction);
@@ -35,6 +37,25 @@ describe("Language catalog loading", () => {
     assert.equal(await language.select("es"), true);
     assert.equal(language.t("language"), "Idioma");
     assert.equal(language.t("movedTo", { destination: "Design" }), "Movido a Design.");
+    assert.equal(await language.select("ar"), true);
+    assert.equal(language.active().direction, "rtl");
+    assert.equal(language.t("language"), "اللغة");
+    assert.equal(await language.select("fr"), true);
+    assert.equal(language.active().direction, "ltr");
+    assert.equal(language.t("settings"), "Paramètres");
+    assert.equal(await language.select("hi"), true);
+    assert.equal(language.t("language"), "भाषा");
+    assert.equal(await language.select("bn"), true);
+    assert.equal(language.t("language"), "ভাষা");
+    assert.equal(await language.select("pt-BR"), true);
+    assert.equal(language.t("settings"), "Configurações");
+    assert.equal(await language.select("id"), true);
+    assert.equal(language.t("settings"), "Pengaturan");
+    assert.equal(await language.select("ur"), true);
+    assert.equal(language.active().direction, "rtl");
+    assert.equal(language.t("settings"), "ترتیبات");
+    assert.equal(await language.select("ru"), true);
+    assert.equal(language.t("settings"), "Настройки");
   });
 
   it("commits locale and direction together and scopes persistence by account", async () => {
