@@ -1,0 +1,8 @@
+name = "philegram-local-d1-test"
+compatibility_date = "2025-01-24"
+
+[[d1_databases]]
+binding = "SYNC_DB"
+database_name = "philegram-test"
+database_id = "00000000-0000-4000-8000-000000000001"
+remote = false

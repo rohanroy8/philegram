@@ -6,7 +6,7 @@ Choose **Create index channel** once per folder to create a private Telegram cha
 
 ## Development
 
-Use Node.js 22.12 or newer.
+Use Node.js 22.19 or newer.
 
 1. Run `npm ci`.
 2. Copy `.env.example` to `.env.local` and enter your app ID and hash from [Telegram’s API development tools](https://my.telegram.org/apps). These identify the app and are included in its browser build. Enter your phone number, Telegram code, and any two-step verification password only in the running app.
