@@ -361,6 +361,7 @@ export class Telegram {
   private readonly chatCache = new Map<number, TdChat>();
   private readonly users = new Map<number, TdUser>();
   private readonly complete = new Set<string>();
+  private indexDiscovery?: Promise<void>;
   private readonly supergroups = new Map<number, TdSupergroup>();
   private readonly sending = new Map<string, { resolve: (message: Message) => void; reject: (error: unknown) => void }>();
   private readonly sendUpdates = new Map<string, { message: TdMessage; error?: TdError }>();
@@ -652,14 +653,18 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
   }
 
   async loadChats(folder: string) {
-    if (this.complete.has(folder)) return;
+    await this.loadChatList(folder, chatList(folder), 35);
+    this.emitChats();
+  }
+
+  private async loadChatList(key: string, list: TdList, limit: number) {
+    if (this.complete.has(key)) return;
     try {
-      await this.send({ "@type": "loadChats", chat_list: chatList(folder), limit: 35 });
+      await this.send({ "@type": "loadChats", chat_list: list, limit });
     } catch (error) {
-      if ((error as Partial<TdError> | null)?.code === 404) this.complete.add(folder);
+      if ((error as Partial<TdError> | null)?.code === 404) this.complete.add(key);
       else throw error;
     }
-    this.emitChats();
   }
 
   async chat(id: string): Promise<Chat> {
@@ -781,31 +786,54 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
   }
 
   async indexChannelNamed(title: string, matchesDescription: (description: string) => boolean) {
+    if (!this.indexDiscovery) {
+      this.indexDiscovery = this.loadIndexChatLists().finally(() => { this.indexDiscovery = undefined; });
+    }
+    await this.indexDiscovery;
     const results = await Promise.all([title, "Index"].map((query) => this.send<TdObject & { chat_ids: number[] }>({
       "@type": "searchChatsOnServer", query, type_filter: { "@type": "searchChatTypeFilterChannel" }, limit: 100,
     })));
+    const ids = [...new Set([
+      ...Array.from(this.chatCache.values()).filter((chat) => chat.type.is_channel === true).map(({ id }) => id),
+      ...results.flatMap(({ chat_ids }) => chat_ids),
+    ])];
     let match: string | undefined;
-    let unavailable: unknown;
-    for (const id of new Set(results.flatMap(({ chat_ids }) => chat_ids))) {
-      const chat = await this.send<TdChat>({ "@type": "getChat", chat_id: id });
-      if (!chat.type.is_channel || !chat.type.supergroup_id) continue;
-      const group = await this.send<TdSupergroup>({
-        "@type": "getSupergroup", supergroup_id: chat.type.supergroup_id,
-      });
-      if (group.status["@type"] !== "chatMemberStatusCreator") continue;
-      const info = await this.send<TdObject & { description: string }>({
-        "@type": "getSupergroupFullInfo", supergroup_id: chat.type.supergroup_id,
-      });
-      if (!matchesDescription(info.description)) continue;
-      try { this.checkPrivateIndexChannel(group); } catch (error) {
-        unavailable = error;
-        continue;
+    for (let offset = 0; offset < ids.length; offset += 8) {
+      const matches = await Promise.all(ids.slice(offset, offset + 8).map(async (id) => {
+        const chat = this.chatCache.get(id) ?? await this.send<TdChat>({ "@type": "getChat", chat_id: id });
+        if (!chat.type.is_channel || !chat.type.supergroup_id) return;
+        const group = await this.send<TdSupergroup>({
+          "@type": "getSupergroup", supergroup_id: chat.type.supergroup_id,
+        });
+        if (group.status["@type"] !== "chatMemberStatusCreator") return;
+        const info = await this.send<TdObject & { description: string }>({
+          "@type": "getSupergroupFullInfo", supergroup_id: chat.type.supergroup_id,
+        });
+        return matchesDescription(info.description) ? { id, group } : undefined;
+      }));
+      for (const candidate of matches) {
+        if (!candidate) continue;
+        if (match) throw new Error("More than one index matches this folder. Check the matching channels in Telegram, then retry.");
+        this.checkPrivateIndexChannel(candidate.group);
+        match = String(candidate.id);
       }
-      if (match) throw new Error("More than one index matches this folder.");
-      match = String(id);
     }
-    if (!match && unavailable) throw unavailable;
     return match;
+  }
+
+  private async loadIndexChatLists() {
+    const archive = "archive";
+    for (let page = 0; page < 12; page += 1) {
+      if (this.disposed || !this.signedIn) throw new Error("The Telegram session changed.");
+      if (this.complete.has(allChats) && this.complete.has(archive)) return;
+      await Promise.all([
+        this.loadChatList(allChats, chatList(allChats), 100),
+        this.loadChatList(archive, { "@type": "chatListArchive" }, 100),
+      ]);
+    }
+    if (!this.complete.has(allChats) || !this.complete.has(archive)) {
+      throw new Error("Telegram is still loading chats. Retry to continue checking for the index.");
+    }
   }
 
   async ensurePrivateIndexChannel(id: string, matchesDescription?: (description: string) => boolean) {

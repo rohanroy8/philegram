@@ -1,5 +1,8 @@
 import type { Chat, Folder, Message, MessageLink } from "./inbox";
 import { errorText, type Telegram } from "./telegram";
+import type { PersonalFolder } from "./workspaces";
+
+type IndexFolder = Folder & Pick<PersonalFolder, "legacyTelegramFolderId">;
 
 interface IndexJob {
   destination: string;
@@ -93,13 +96,20 @@ export function emptyIndex(message: Message) {
   return isIndexRoot(message) && message.text === indexTitle;
 }
 
+function indexFolderId(folder: IndexFolder) {
+  return folder.legacyTelegramFolderId ?? folder.id;
+}
+
 function indexDescription(folder: string) {
-  return `Philegram index for Telegram folder ${folder}`;
+  return folder.startsWith("personal-") ? `Philegram index for Personal folder ${folder}` :
+    `Philegram index for Telegram folder ${folder}`;
 }
 
 function folderBinding(folder: string) {
-  const description = indexDescription(folder);
-  return (value: string) => value === description || value.startsWith(`${description}\nSetup `);
+  const marker = indexDescription(folder);
+  const legacy = `Philegram index for Telegram folder ${folder}`;
+  return (value: string) => [marker, legacy].some((description) =>
+    value === description || value.startsWith(`${description}\nSetup `));
 }
 
 function saveSetup(key: string, value: string) {
@@ -154,19 +164,25 @@ export class FolderIndex {
     return raw ? JSON.parse(raw) as IndexSetup : undefined;
   }
 
-  async lookup(folder: Folder) {
-    const key = `${this.folderPrefix}${folder.id}`;
+  setupPending(folder: IndexFolder) {
+    return Boolean(readStorage(`${this.folderPrefix}${indexFolderId(folder)}.setup`));
+  }
+
+  async lookup(folder: IndexFolder) {
+    const id = indexFolderId(folder);
+    const key = `${this.folderPrefix}${id}`;
     return destinationLock(key, async () => {
+      this.assertActive();
       const saved = localStorage.getItem(key);
       const attempt = this.readSetup(key);
       if (attempt && (!attempt.channel || saved !== attempt.channel)) {
         throw new Error("Index setup is unfinished. Retry to continue.");
       }
-      const channel = saved ?? await this.client.indexChannelNamed(`${folder.name} · Index`, folderBinding(folder.id));
+      const channel = saved ?? await this.client.indexChannelNamed(`${folder.name} · Index`, folderBinding(id));
       this.assertActive();
       if (!channel) return;
       this.recognized.add(channel);
-      await this.client.ensurePrivateIndexChannel(channel, folderBinding(folder.id));
+      await this.client.ensurePrivateIndexChannel(channel, folderBinding(id));
       const pinned = await this.client.pinnedMessage(channel);
       this.assertActive();
       if (!saved) saveSetup(key, channel);
@@ -175,9 +191,11 @@ export class FolderIndex {
     });
   }
 
-  async setup(folder: Folder, action: "create" | "retry" | { replace: string } = "create") {
-    const key = `${this.folderPrefix}${folder.id}`;
+  async setup(folder: IndexFolder, action: "create" | "retry" | { replace: string } = "create") {
+    const id = indexFolderId(folder);
+    const key = `${this.folderPrefix}${id}`;
     return destinationLock(key, async () => {
+      this.assertActive();
       const saved = localStorage.getItem(key) ?? undefined;
       let attempt = this.readSetup(key);
       if (attempt?.channel && attempt.channel === saved) {
@@ -196,12 +214,12 @@ export class FolderIndex {
         if (!channel) throw new Error("The pending channel could not be found yet. Retry index setup.");
       }
       if (!attempt && !previous) {
-        channel = saved ?? await this.client.indexChannelNamed(title, folderBinding(folder.id));
+        channel = saved ?? await this.client.indexChannelNamed(title, folderBinding(id));
         if (!channel && action === "retry") return;
       }
       this.assertActive();
       if (!channel) {
-        attempt = { description: `${indexDescription(folder.id)}\nSetup ${crypto.randomUUID()}`, previous };
+        attempt = { description: `${indexDescription(id)}\nSetup ${crypto.randomUUID()}`, previous };
         saveSetup(`${key}.setup`, JSON.stringify(attempt));
         try {
           channel = await this.client.indexChannel(title, attempt.description);
@@ -211,18 +229,34 @@ export class FolderIndex {
           throw error;
         }
       }
+      this.assertActive();
       this.recognized.add(channel);
       if (attempt) saveSetup(`${key}.setup`, JSON.stringify({ ...attempt, channel }));
-      else if (!saved) saveSetup(key, channel);
-      await destinationLock(`${prefix}channel.${channel}`, () => this.root(channel, folder.id));
+      const description = attempt?.description;
+      await destinationLock(`${prefix}channel.${channel}`, () => this.root(channel,
+        description ? (value) => value === description : folderBinding(id)));
       this.assertActive();
       if (attempt?.previous) saveSetup(`${key}.previous.${attempt.previous}`, attempt.previous);
+      if (attempt || !saved) saveSetup(key, channel);
       if (attempt) {
-        saveSetup(key, channel);
         removeStorage(`${key}.setup`);
       }
       return channel;
     });
+  }
+
+  channelForFolder(folder: IndexFolder) {
+    return this.channel(indexFolderId(folder));
+  }
+
+  captureSend(folder: IndexFolder, destination: string, chat: Chat) {
+    const id = indexFolderId(folder);
+    let confirmed = false;
+    return (message: Message) => {
+      if (confirmed) return;
+      confirmed = true;
+      this.enqueue(destination, chat, message, id);
+    };
   }
 
   enqueue(destination: string, chat: Chat, message: Message, folderId?: string) {
@@ -288,13 +322,14 @@ export class FolderIndex {
     }
   }
 
-  private async root(channel: string, folder?: string): Promise<Message> {
+  private async root(channel: string, matchesDescription?: (value: string) => boolean): Promise<Message> {
     this.assertActive();
-    await this.client.ensurePrivateIndexChannel(channel, folder ? folderBinding(folder) : undefined);
+    await this.client.ensurePrivateIndexChannel(channel, matchesDescription);
     this.assertActive();
     const key = `${prefix}${this.account}.root.${channel}`;
     const saved = readStorage(key);
     let root = await this.client.pinnedMessage(channel);
+    this.assertActive();
     if (root && isIndexRoot(root)) return root;
     if (saved) {
       try {
@@ -309,8 +344,8 @@ export class FolderIndex {
       this.assertActive();
       root = recent.find(isIndexRoot) ?? await this.client.sendIndexText(channel, indexTitle, []);
     }
-    writeStorage(key, root.id);
     this.assertActive();
+    writeStorage(key, root.id);
     await this.client.pinIndex(channel, root.id);
     return root;
   }
@@ -321,7 +356,7 @@ export class FolderIndex {
       this.client.messageLink(job.chatId, job.messageId),
       this.client.history(job.destination),
     ]);
-    const root = await this.root(job.destination, job.folderId);
+    const root = await this.root(job.destination, job.folderId ? folderBinding(job.folderId) : undefined);
     this.assertActive();
     const limit = textLimit - 300;
     const existing = parts(root);

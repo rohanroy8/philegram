@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import type { Chat, Message, MessageLink } from "../src/inbox";
 import { FolderIndex, originalTarget, originalUrl } from "../src/folder-index";
-import type { Telegram } from "../src/telegram";
+import { Telegram } from "../src/telegram";
+import { PersonalWorkspaceRepository } from "../src/workspaces";
 
 class MemoryStorage {
   private map = new Map<string, string>();
@@ -168,6 +169,53 @@ describe("FolderIndex", () => {
     installGlobals(storage);
   });
 
+  it("keeps a migrated pinned index and captures a delayed send independently of navigation", async () => {
+    const fake = createFakeTelegram();
+    const folder = { id: "personal-legacy-7", name: "Renamed folder", legacyTelegramFolderId: "7" };
+    const legacy = "-100900";
+    fake.found.set(legacy, "Philegram index for Telegram folder 7");
+    const archive = await fake.client.sendIndexText(legacy, "Philegram index · Section\n\nPrevious post", []);
+    const root = await fake.client.sendIndexText(legacy, "Philegram index\nPrevious sections", [
+      { offset: 16, length: 17, url: originalUrl(legacy, archive.id) },
+    ]);
+    await fake.client.pinIndex(legacy, root.id);
+    storage.setItem("philegram.index.user1.folder.7", legacy);
+    const index = new FolderIndex(fake.client, "user1", () => {});
+    assert.equal(await index.lookup(folder), legacy);
+    assert.equal(index.folderForChannel(legacy), "7");
+
+    let finish!: (message: Message) => void;
+    const delayed = new Promise<Message>((resolve) => { finish = resolve; });
+    const confirmed = index.captureSend(folder, legacy, sampleChat);
+    const receipt = delayed.then(confirmed);
+    const other = await index.setup({ id: "personal-other", name: "Other folder" });
+    const message = { id: "42", text: "Delayed receipt", timestamp: 1000, outgoing: true };
+    finish(message);
+    await receipt;
+    confirmed(message);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(fake.edited.length, 1);
+    assert.equal(fake.edited[0].channel, legacy);
+    assert.equal(fake.edited[0].id, root.id);
+    assert.ok(fake.getPinned(legacy)?.links?.some((link) => link.url === originalUrl(legacy, archive.id)));
+    assert.equal(fake.getPinned(other)?.text, "Philegram index");
+  });
+
+  it("does not enqueue a delayed confirmation after its account stops", async () => {
+    const fake = createFakeTelegram();
+    const outgoingIndex = new FolderIndex(fake.client, "user1", () => {});
+    const confirmed = outgoingIndex.captureSend({ id: "7", name: "Work" }, "-100999", sampleChat);
+    outgoingIndex.stop();
+    const incomingIndex = new FolderIndex(fake.client, "user2", () => {});
+
+    confirmed({ id: "42", text: "Previous account", timestamp: 1000, outgoing: true });
+    await incomingIndex.drain();
+
+    assert.equal(storage.keys().length, 0);
+    assert.equal(fake.edited.length, 0);
+  });
+
   it("sets up a folder index channel and persists its mapping", async () => {
     const fake = createFakeTelegram();
     const index = new FolderIndex(fake.client, "user1", () => {});
@@ -213,6 +261,94 @@ describe("FolderIndex", () => {
     const second = new FolderIndex(client, "user1", () => {});
     assert.deepEqual(await Promise.all([first.setup(folder), second.setup(folder)]), ["-100999", "-100999"]);
     assert.deepEqual(created, ["-100999"]);
+  });
+
+  it("preserves an original channel's queued updates through a rename and removal", async () => {
+    const fake = createFakeTelegram();
+    const repository = new PersonalWorkspaceRepository(storage, "user1");
+    const first = (await repository.create("Reading")).value;
+    const second = (await repository.create("Reading")).value;
+    const index = new FolderIndex(fake.client, "user1", () => {});
+    const destination = (await index.setup(first))!;
+    const other = (await index.setup(second))!;
+    assert.notEqual(destination, other);
+    assert.notEqual(fake.found.get(destination), fake.found.get(other));
+    assert.match(fake.found.get(destination) ?? "", /^Philegram index for Personal folder personal-/);
+    assert.match(fake.found.get(other) ?? "", /^Philegram index for Personal folder personal-/);
+    fake.unavailable.add(destination);
+    const confirmed = index.captureSend(first, destination, sampleChat);
+    confirmed({ id: "82", text: "Retain the original destination", timestamp: 1000, outgoing: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const renamed = (await repository.rename(first.id, "Different title")).state.folders[0];
+    fake.unavailable.delete(destination);
+    assert.equal(await index.lookup(renamed), destination);
+    await repository.remove(first.id);
+    assert.ok(index.channels().has(destination));
+    await index.drain();
+    assert.equal(fake.edited.length, 1);
+    assert.equal(fake.edited[0].channel, destination);
+    assert.equal(fake.getPinned(other)?.text, "Philegram index");
+  });
+
+  it("finds renamed channels across the Telegram lists and rejects ambiguous or public matches", async () => {
+    const members = new Map([[81, false], [82, false]]);
+    const marker = "Philegram index for Personal folder personal-stable";
+    const descriptions = new Map([[81, marker], [82, "Unrelated channel"]]);
+    const loaded = new Set<string>();
+    const closed = { "@type": "error", code: 404, message: "No more chats." };
+    type Client = ConstructorParameters<typeof Telegram>[0];
+    class FakeClient implements InstanceType<Client> {
+      constructor(private readonly options: ConstructorParameters<Client>[0]) {
+        options.onUpdate({ "@type": "updateAuthorizationState", authorization_state: { "@type": "authorizationStateReady" } });
+      }
+      async send(query: Parameters<InstanceType<Client>["send"]>[0]) {
+        switch (query["@type"]) {
+          case "getMe": return { "@type": "user", id: 21, first_name: "Test", last_name: "" };
+          case "loadChats": {
+            const list = query.chat_list as { "@type": string };
+            if (loaded.has(list["@type"])) return closed;
+            loaded.add(list["@type"]);
+            if (list["@type"] === "chatListArchive") {
+              for (const id of descriptions.keys()) this.options.onUpdate({
+                "@type": "updateNewChat",
+                chat: { "@type": "chat", id: -10000 - id, title: "Unrelated title", unread_count: 0,
+                  positions: [{ list, order: "1" }], type: { "@type": "chatTypeSupergroup", is_channel: true, supergroup_id: id } },
+              });
+            }
+            return { "@type": "ok" };
+          }
+          case "searchChatsOnServer": return { "@type": "chats", chat_ids: [] };
+          case "getSupergroup": {
+            const id = Number(query.supergroup_id);
+            return { "@type": "supergroup", id, status: { "@type": "chatMemberStatusCreator" },
+              usernames: { active_usernames: members.get(id) ? ["public"] : [] } };
+          }
+          case "getSupergroupFullInfo": return { "@type": "supergroupFullInfo", description: descriptions.get(Number(query.supergroup_id)) };
+          default: return { "@type": "ok" };
+        }
+      }
+    }
+    let ready!: () => void;
+    const signedIn = new Promise<void>((resolve) => { ready = resolve; });
+    const noop = () => {};
+    const client = new Telegram(FakeClient, { apiId: 1, apiHash: "" }, {
+      auth: (step) => { if (step === "ready") ready(); },
+      account: noop, folders: noop, chats: noop, connection: noop, message: noop, error: noop,
+    });
+    try {
+      await signedIn;
+      const matches = (description: string) => description === marker;
+      assert.equal(await client.indexChannelNamed("Original title", matches), "-10081");
+      assert.deepEqual(loaded, new Set(["chatListMain", "chatListArchive"]));
+      descriptions.set(82, marker);
+      await assert.rejects(client.indexChannelNamed("Original title", matches), /More than one/);
+      descriptions.set(82, "Unrelated channel");
+      members.set(81, true);
+      await assert.rejects(client.indexChannelNamed("Original title", matches), /Make the index channel private/);
+    } finally {
+      client.close();
+    }
   });
 
   it("rediscovers a created channel when its original creation response was lost", async () => {

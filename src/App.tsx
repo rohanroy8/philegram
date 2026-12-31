@@ -85,7 +85,7 @@ const noAds: SponsoredMessages = { messages: [], space: 0 };
 type DraftFile = { file: File; kind: FileKind };
 type Upload = { item: DraftFile; caption: string; percent?: number; error?: string };
 type ConversationStart = "pinned" | { message: string };
-type IndexView = { kind: "checking" | "missing" } | { kind: "ready"; channel: string } |
+type IndexView = { kind: "checking" | "missing" } | { kind: "ready"; channel: string; folder: string } |
   { kind: "unavailable"; channel?: string; error: string; setup?: boolean };
 type IndexReturn = { channel: string; folder: string; section: string; link: string };
 type IndexNavigation = { folder?: string; returnTo?: IndexReturn; focusLink?: string };
@@ -315,10 +315,6 @@ export function App() {
   const personalSelection = () => {
     const state = personalState();
     return state ? personalChatIds(state, folderId() === allChats ? undefined : folderId()) : [];
-  };
-  const currentIndexFolder = () => {
-    const current = personalFolder();
-    return current ? { id: current.legacyTelegramFolderId ?? current.id, name: current.name } : undefined;
   };
   const personalFolderForIndex = (id: string | undefined) => personalFolders()
     .find((item) => id !== undefined && (item.id === id || item.legacyTelegramFolderId === id));
@@ -612,6 +608,10 @@ export function App() {
           }
           closeConversation();
           resetWorkspaces();
+          setDrafts({});
+          setAttachments({});
+          setPendingSends({});
+          setUploads({});
           accountId = id;
           loadWorkspaces();
           setPreferences(readPreferences(id));
@@ -709,6 +709,8 @@ export function App() {
     setFolderId(id);
     setFolderPicker(false);
     if (changed) {
+      indexRequest += 1;
+      setIndexView({ kind: "checking" });
       if (!keepConversation) closeConversation();
       setFolderEditor(undefined);
       setRemovingFolder(undefined);
@@ -748,7 +750,7 @@ export function App() {
 
   async function refreshIndex(view = workspace(), id = folderId()) {
     const request = ++indexRequest;
-    const current = currentIndexFolder();
+    const current = personalFolder();
     const service = indexing;
     setIndexChats(service?.channels() ?? new Set<string>());
     setIndexView({ kind: "checking" });
@@ -757,9 +759,10 @@ export function App() {
       workspace() === view && folderId() === id;
     try {
       const channel = await service.lookup(current);
-      if (currentRequest()) setIndexView(channel ? { kind: "ready", channel } : { kind: "missing" });
+      if (currentRequest()) setIndexView(channel ? { kind: "ready", channel, folder: current.id } : { kind: "missing" });
     } catch (error) {
-      if (currentRequest()) setIndexView({ kind: "unavailable", channel: service.channel(current.id), error: errorText(error) });
+      if (currentRequest()) setIndexView({ kind: "unavailable", channel: service.channelForFolder(current),
+        error: errorText(error), setup: service.setupPending(current) });
     } finally {
       if (service === indexing) setIndexChats(service.channels());
     }
@@ -807,22 +810,22 @@ export function App() {
   }
 
   async function prepareIndex(action: "create" | "retry" | { replace: string }, openAfter = false) {
-    const current = folder();
-    const binding = currentIndexFolder();
+    const current = personalFolder();
     const service = indexing;
-    if (!current || !binding || !service || indexBusy() || workspace() !== "Personal" || auth() !== "ready") return;
+    if (!current || !service || indexBusy() || workspace() !== "Personal" || auth() !== "ready") return;
     indexRequest += 1;
     setIndexBusy(current.id);
     const visible = () => service === indexing && current.id === folderId() && workspace() === "Personal" && auth() === "ready";
     try {
-      const channel = await service.setup(binding, action);
+      const channel = await service.setup(current, action);
       if (visible()) {
         await refreshIndex();
         if (openAfter && channel && visible()) await openFolderIndex(channel);
       }
       if (service === indexing) void service.drain();
     } catch (error) {
-      if (visible()) setIndexView({ kind: "unavailable", channel: service.channel(binding.id), error: errorText(error), setup: true });
+      if (visible()) setIndexView({ kind: "unavailable", channel: service.channelForFolder(current),
+        error: errorText(error), setup: service.setupPending(current) });
     } finally {
       if (service === indexing) {
         setIndexChats(service.channels());
@@ -832,16 +835,15 @@ export function App() {
   }
 
   async function openFolderIndex(channel: string) {
-    const current = folder();
-    const binding = currentIndexFolder();
+    const current = personalFolder();
     const service = indexing;
     const client = telegram;
-    if (!current || !binding || !service || !client || workspace() !== "Personal") return;
+    if (!current || !service || !client || workspace() !== "Personal") return;
     const navigation = ++linkNavigation;
     const isCurrent = () => navigation === linkNavigation && service === indexing && client === telegram &&
       current.id === folderId() && workspace() === "Personal" && auth() === "ready";
     try {
-      if (await service.lookup(binding) !== channel) {
+      if (await service.lookup(current) !== channel) {
         if (isCurrent()) await refreshIndex();
         return;
       }
@@ -861,7 +863,8 @@ export function App() {
       if (returnTo) await client.message(id, message);
       if (request !== linkNavigation || client !== telegram || auth() !== "ready") return;
       const state = personalState();
-      const indexFolder = personalFolderForIndex(indexing?.folderForChannel(id))?.id;
+      const indexFolder = indexing?.channels().has(id)
+        ? personalFolderForIndex(indexing.folderForChannel(id))?.id ?? allChats : undefined;
       const destination = state ? chatDestination(state, id) : undefined;
       if (indexFolder || (destination && destination.kind !== "chat")) {
         const target = indexFolder ?? (destination?.kind === "personal-folder" ? destination.folderId : allChats);
@@ -942,7 +945,7 @@ export function App() {
     const previous = currentId;
     const request = ++revision;
     currentId = chat.id;
-    const showIndex = indexChats().has(chat.id);
+    const showIndex = Boolean(navigation?.folder) || indexChats().has(chat.id);
     setIndexConversation(showIndex ? chat.id : undefined);
     indexConversationFolder = showIndex ? navigation?.folder ?? (chat.id === previous ? indexConversationFolder : undefined) ??
       personalFolderForIndex(indexing?.folderForChannel(chat.id))?.id : undefined;
@@ -1100,8 +1103,7 @@ export function App() {
       const [chat, section] = await Promise.all([client.chat(origin.channel), client.message(origin.channel, origin.section)]);
       if (request !== linkNavigation || client !== telegram || auth() !== "ready") return;
       if (!isIndexPost(section)) throw new Error("Index section unavailable.");
-      const target = personalFolderForIndex(origin.folder)?.id;
-      if (!target) throw new Error("The Personal folder is unavailable.");
+      const target = personalFolderForIndex(origin.folder)?.id ?? allChats;
       if (workspace() !== "Personal") switchWorkspace("Personal", target);
       else if (folderId() !== target) switchFolder(target);
       history.replaceState(null, "", originalUrl(origin.channel, origin.section));
@@ -1257,19 +1259,23 @@ export function App() {
     const item = attachment();
     const client = telegram;
     const index = indexView();
-    const originFolder = folderId();
-    const destination = workspace() === "Personal" && originFolder !== allChats && index.kind === "ready" &&
-      chat && belongsToWorkspace(chat.id) ? index.channel : undefined;
-    const service = indexing;
     if (!client || !chat?.writable || indexChats().has(chat.id) || (!text && !item) || sending() || (item && upload())) return;
     const id = chat.id;
+    const sendAccount = accountId;
+    const sendView = revision;
+    const service = indexing;
+    const origin = personalFolder();
+    const publishIndex = workspace() === "Personal" && origin && index.kind === "ready" &&
+      index.folder === origin.id && belongsToWorkspace(id) ? service?.captureSend(origin, index.channel, chat) : undefined;
+    const sameSession = () => telegram === client && accountId === sendAccount && indexing === service && auth() === "ready";
+    const sameView = () => sameSession() && revision === sendView && currentId === id;
     setPendingSends((current) => ({ ...current, [id]: true }));
     setConversationError("");
     let released = false;
     let pendingId: string | undefined;
 
     function releaseComposer() {
-      if (released || telegram !== client) return;
+      if (released || !sameSession()) return;
       released = true;
       setPendingSends((current) => {
         const next = { ...current };
@@ -1290,36 +1296,36 @@ export function App() {
 
     try {
       const message = await client.sendPost(id, text, item?.file, item?.kind, (percent) => {
-        if (telegram !== client) return;
+        if (!sameSession()) return;
         setUploads((current) => {
           const transfer = current[id];
           if (!transfer) return current;
           return { ...current, [id]: { ...transfer, percent } };
         });
       }, (pending) => {
-        if (telegram !== client) return;
+        if (!sameSession()) return;
         pendingId = pending.id;
         if (item) setUploads((current) => ({ ...current, [id]: { item, caption: text } }));
-        if (currentId === id && !jumped()) {
+        if (sameView() && !jumped()) {
           setMessages((rows) => mergeMessages(rows, [pending]));
           if (!findMode()) scrollToLatest();
         }
         clearSentDraft();
         releaseComposer();
       }, preferences());
-      if (telegram !== client) return;
+      if (!sameSession()) return;
       if (item) clearUpload(id);
       if (!released) clearSentDraft();
-      if (destination && service === indexing && auth() === "ready") service?.enqueue(destination, chat, message, originFolder);
-      if (currentId === id && !removed.has(message.id)) {
+      publishIndex?.(message);
+      if (sameView() && !removed.has(message.id)) {
         if (!jumped()) setMessages((rows) => mergeMessages(rows.filter((row) => row.id !== pendingId), [message]));
         else if (!findMode()) void openChat(chat, undefined, true);
       }
     } catch (error) {
-      if (telegram !== client) return;
+      if (!sameSession()) return;
       if (item && released) {
         setUploads((current) => ({ ...current, [id]: { item, caption: text, error: errorText(error) } }));
-      } else if (currentId === id) setConversationError(errorText(error));
+      } else if (sameView()) setConversationError(errorText(error));
     } finally {
       releaseComposer();
     }
@@ -1581,7 +1587,7 @@ export function App() {
                       {(problem) => <>
                         <p class="error-text" role="alert">{problem().setup ? "Couldn’t prepare this folder’s index." :
                           "This folder’s index is unavailable."} {problem().error}</p>
-                        <Show when={problem().channel} keyed>
+                        <Show when={!problem().setup && problem().channel} keyed>
                           {(channel) => <button class="folder-index-action" type="button" disabled={Boolean(indexBusy())} onClick={() => {
                             if (window.confirm("Create a new private index for this folder? Pending updates will stay with the previous index.")) {
                               void prepareIndex({ replace: channel });
