@@ -1,6 +1,6 @@
 # Phase 3 credentialed preview checkpoint
 
-Plan 03-13 tasks 1 and 2 have passed locally. Task 3 is awaiting an authorized, isolated Cloudflare Pages deployment. The local work is recorded in commits `090cea6` and `462cd86`. Nothing has been deployed from this session.
+Plan 03-13 tasks 1 and 2 have passed locally. The user deferred task 3 and will return to live testing later. Phase 3 sign-off remains pending an authorized, isolated Cloudflare Pages deployment. The local work is recorded in commits `090cea6` and `462cd86`. Nothing has been deployed from this session.
 
 ## Local evidence
 

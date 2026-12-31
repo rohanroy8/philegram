@@ -63,43 +63,43 @@ Plans:
 7. Capture reference screenshots of Telegram settings to identify useful settings and flows. Implement the selected settings in Philegram's own visual design.
 8. Identify and address usability issues in the client, then verify the updated flows on desktop and mobile.
 
-**Plans:** 6/13 plans executed
+**Plans:** 12/13 complete. Plan 03-13 passed locally. Live preview acceptance is deferred.
 
 Plans:
 **Wave 1**
 - [x] 03-01: Local Personal folders and direct moves
 
-**Wave 2** *(blocked on Wave 1 completion)*
+**Wave 2**
 - [x] 03-02: Private index migration and continuity
 - [x] 03-03: Verified Telegram confirmation and sync sessions
 
-**Wave 3** *(blocked on Wave 2 completion)*
+**Wave 3**
 - [x] 03-04: Country-aware sign-in and Philegram branding
 
-**Wave 4** *(blocked on Wave 3 completion)*
+**Wave 4**
 - [x] 03-05: Account-scoped folder sync, offline edits and conflict resolution
 
-**Wave 5** *(blocked on Wave 4 completion)*
+**Wave 5**
 - [x] 03-06: Settings navigation and both Chat Folder scopes
 
-**Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 03-07: Themes, chat appearance and night modes
+**Wave 6**
+- [x] 03-07: Themes, chat appearance and night modes
 
-**Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 03-08: Web Interface controls and responsive chat polish
+**Wave 7**
+- [x] 03-08: Web Interface controls and responsive chat polish
 
-**Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 03-09: Localization runtime and complete English message inventory
+**Wave 8**
+- [x] 03-09: Localization runtime and complete English message inventory
 
-**Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 03-10: Localize folder settings, appearance, Interface and sync
+**Wave 9**
+- [x] 03-10: Localize folder settings, appearance, Interface and sync
 
-**Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 03-11: Complete first ten non-English interface catalogs
-- [ ] 03-12: Complete remaining nine non-English interface catalogs
+**Wave 10**
+- [x] 03-11: Complete first ten non-English interface catalogs
+- [x] 03-12: Complete remaining nine non-English interface catalogs
 
-**Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 03-13: Phase integration, preview infrastructure and live acceptance
+**Wave 11**
+- [ ] 03-13: Phase integration and preview infrastructure verified locally. Live acceptance [deferred](phases/03-synced-philegram-personal-folders/03-13-CHECKPOINT.md).
 
 ### Progress
 
@@ -107,4 +107,4 @@ Plans:
 | --- | --- | --- | --- |
 | 1. Chat and Personal workspaces | 1/1 | Complete | 2026-12-30 |
 | 2. Personal folder indexes | 2/2 | Complete | 2026-12-30 |
-| 3. Synced Philegram Personal folders | 0/13 | In Progress | — |
+| 3. Synced Philegram Personal folders | 12/13 | Live preview verification deferred | — |

@@ -58,7 +58,7 @@ The commands run from the repository root. The behavior-specific tests named in 
 | 03-12-03 | 10 | D-18 | T-03-12 | Translate Vietnamese, Telugu, Swahili and Hausa and register the full pack | `npm test && npm run check` | Passed locally |
 | 03-13-01 | 11 | PERS-01–04, D-07–19 | T-03-13 | Verify the complete roster through the real Language screen | `npm test && npm run check` | Passed locally |
 | 03-13-02 | 11 | PERS-01–04, D-07–19 | T-03-13 | Define Cloudflare local and preview sync configuration | `npm test && npm run check` and `npm run build` | Passed locally |
-| 03-13-03 | 11 | PERS-01–04, D-07–19 | T-03-13 | Verify real Telegram confirmation, folder and index flows, account isolation and UI on an authorized preview | Blocking human verification with redacted preview evidence | Blocked on authorized preview and test accounts |
+| 03-13-03 | 11 | PERS-01–04, D-07–19 | T-03-13 | Verify real Telegram confirmation, folder and index flows, account isolation and UI on an authorized preview | Blocking human verification with redacted preview evidence | Deferred by the user. Authorized preview and test accounts needed to resume. |
 
 ## Wave 0 Requirements
 
