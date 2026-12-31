@@ -1,0 +1,10 @@
+# Local emulation. Hosted deployments use the separate Pages projects' dashboard settings.
+name = "philegram-local"
+compatibility_date = "2025-01-24"
+
+[[d1_databases]]
+binding = "SYNC_DB"
+database_name = "philegram-local"
+database_id = "00000000-0000-4000-8000-000000000002"
+migrations_dir = "migrations"
+remote = false
