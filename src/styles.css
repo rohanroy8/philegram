@@ -625,6 +625,13 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 .chat-title, .chat-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-title { font-size: 13px; font-weight: 650; }
 .chat-preview { color: var(--muted); font-size: 11px; }
+[data-chat-list-style="three-lines"] .chat-preview {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
 .chat-row-meta time { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .unread {
   display: grid;
@@ -736,6 +743,12 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
   min-height: 0;
   padding: 18px clamp(13px, 2vw, 48px) 17px;
 }
+.message-scroll--wallpaper {
+  background-image: linear-gradient(color-mix(in srgb, var(--surface) 78%, transparent), color-mix(in srgb, var(--surface) 82%, transparent)), var(--chat-wallpaper);
+  background-size: cover;
+  background-position: center;
+  background-attachment: local;
+}
 .message-scroll:focus-visible { outline-offset: -3px; }
 .message-list {
   flex: none;
@@ -767,9 +780,94 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
   background: var(--raised);
 }
 .message--outgoing .bubble { background: var(--accent); color: var(--accent-ink); border-radius: 13px 13px 5px 13px; }
-.bubble p { font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble p { font-size: var(--message-font-size, 14px); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bubble time { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; text-align: right; }
-.message--outgoing .bubble time { color: #172756; }
+.message--outgoing .bubble time { color: var(--accent-ink); opacity: 0.78; }
+.message--flat { justify-content: flex-start; }
+.message--flat .bubble {
+  width: 100%;
+  max-width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 10px 4px;
+}
+.message--flat.message--outgoing .bubble {
+  background: var(--surface);
+  color: var(--ink);
+}
+.message--flat.message--outgoing .bubble time { color: var(--muted); opacity: 1; }
+.theme-font-control { display: grid; gap: 8px; padding: 10px 12px; }
+.theme-font-control label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.theme-font-control input[type="range"] { width: 100%; min-height: 32px; accent-color: var(--accent); }
+.theme-font-preview {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  line-height: 1.5;
+}
+.theme-wallpaper-control { display: grid; gap: 8px; padding-bottom: 8px; }
+.theme-wallpaper-control input[type="file"] { margin-inline: 12px; max-width: calc(100% - 24px); }
+.theme-wallpaper-preview { display: grid; gap: 8px; padding: 0 12px; }
+.theme-wallpaper-preview img { width: 100%; max-height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.theme-preset-list { border: 0; margin: 0; padding: 0; display: grid; gap: 2px; }
+.theme-preset-row, .theme-night-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.theme-preset-row:hover, .theme-night-row:hover { background: var(--raised); }
+.theme-preset-row input, .theme-night-row input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+.theme-night-row p { padding: 2px 0 0; }
+.theme-swatch {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  flex: none;
+}
+.theme-swatch i { width: 10px; height: 10px; border-radius: 50%; }
+.theme-custom-form { display: grid; gap: 12px; padding: 12px; border-top: 1px solid var(--line); }
+.theme-custom-form p { padding: 0; }
+.theme-custom-preview {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+}
+.theme-custom-pill { justify-self: start; padding: 4px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.theme-color-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.theme-color-grid label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+.theme-color-grid input[type="color"] {
+  width: 100%;
+  min-height: 36px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+}
+.theme-errors { display: grid; gap: 4px; }
+.theme-schedule-form { display: grid; gap: 10px; padding: 10px 12px; }
+.theme-schedule-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.theme-schedule-inputs label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.theme-schedule-inputs input[type="time"] {
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--rail);
+  color: var(--ink);
+}
 
 .composer {
   display: grid;
@@ -1124,10 +1222,11 @@ button.brand-mark:hover, .rail-account:hover { background: #3a4866; }
 }
 .message--jumped .bubble { outline: 2px solid var(--focus); outline-offset: 3px; }
 .bubble a { color: var(--accent-text); }
-.message--outgoing .bubble a, .message--outgoing .bubble .text-action { color: var(--accent-ink); }
+.message--outgoing:not(.message--flat) .bubble a,
+.message--outgoing:not(.message--flat) .bubble .text-action { color: var(--accent-ink); }
 .message-attachment { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin-bottom: 6px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .message-attachment span { color: var(--muted); font-size: 12px; }
-.message--outgoing .message-attachment span { color: #172756; }
+.message--outgoing:not(.message--flat) .message-attachment span { color: var(--accent-ink); }
 .message-attachment .text-action { padding-inline: 0; }
 .history-error .list-empty { padding-inline: 0; }
 

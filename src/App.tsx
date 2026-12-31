@@ -10,6 +10,11 @@ import {
 import { emptyIndex, FolderIndex, isIndexPost, originalTarget, originalUrl } from "./folder-index";
 import { AccountMenu, readPreferences, type AccountPage } from "./AccountMenu";
 import { defaultFolderAppearance, readFolderAppearance, type PersonalFolderActions } from "./FolderSettings";
+import {
+  appearanceCssVars, defaultAppearance, nextNightBoundaryMs, readAppearance, resolveActiveTheme,
+  type AppearanceSettings,
+} from "./appearance";
+import { deleteWallpaper, readWallpaper, saveWallpaper } from "./theme-wallpaper";
 import { Avatar, InlineImage, PhotoMessage } from "./InlineImage";
 import { ChatDetails, PersonalFolderNameForm } from "./ChatDetails";
 import { ChatFind, fileKinds, fileSize } from "./ChatFind";
@@ -141,6 +146,78 @@ export function App() {
   const [folders, setFolders] = createSignal<Folder[]>([]);
   const [folderCounts, setFolderCounts] = createSignal<Record<string, FolderUnreadCounts>>({});
   const [folderAppearance, setFolderAppearance] = createSignal<FolderAppearance>({ ...defaultFolderAppearance });
+  const [appearance, setAppearance] = createSignal<AppearanceSettings>({ ...defaultAppearance });
+  const [wallpaperUrl, setWallpaperUrl] = createSignal<string>();
+  const [systemDark, setSystemDark] = createSignal(
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : true,
+  );
+  const [nightClock, setNightClock] = createSignal(Date.now());
+  const activeTheme = createMemo(() => resolveActiveTheme(appearance(), {
+    systemPrefersDark: systemDark(),
+    now: new Date(nightClock()),
+  }));
+  const shellThemeStyle = createMemo(() => appearanceCssVars(activeTheme(), appearance()));
+  let activeWallpaperObjectUrl: string | undefined;
+  let wallpaperRevision = 0;
+  let nightTimer: number | undefined;
+
+  function applyWallpaperObjectUrl(url?: string) {
+    if (activeWallpaperObjectUrl && activeWallpaperObjectUrl !== url) {
+      URL.revokeObjectURL(activeWallpaperObjectUrl);
+    }
+    activeWallpaperObjectUrl = url;
+    setWallpaperUrl(url);
+  }
+
+  function scheduleNightCheck() {
+    if (nightTimer !== undefined) {
+      window.clearTimeout(nightTimer);
+      nightTimer = undefined;
+    }
+    const delta = nextNightBoundaryMs(appearance(), new Date());
+    if (delta === undefined) return;
+    // Browsers have no timezone-change event. Recheck the wall clock while visible.
+    nightTimer = window.setTimeout(() => {
+      setNightClock(Date.now());
+      scheduleNightCheck();
+    }, Math.min(delta + 250, 60_000));
+  }
+
+  function updateAppearance(next: AppearanceSettings) {
+    setAppearance(next);
+    setNightClock(Date.now());
+    scheduleNightCheck();
+  }
+
+  async function loadAccountWallpaper(id: string) {
+    const revision = ++wallpaperRevision;
+    applyWallpaperObjectUrl(undefined);
+    try {
+      const blob = await readWallpaper(id);
+      if (revision !== wallpaperRevision) return;
+      applyWallpaperObjectUrl(blob ? URL.createObjectURL(blob) : undefined);
+    } catch {
+      if (revision === wallpaperRevision) applyWallpaperObjectUrl(undefined);
+    }
+  }
+
+  async function persistWallpaper(file: File) {
+    const id = accountId;
+    if (!id) return;
+    const revision = ++wallpaperRevision;
+    await saveWallpaper(id, file);
+    if (revision === wallpaperRevision) applyWallpaperObjectUrl(URL.createObjectURL(file));
+  }
+
+  async function clearAccountWallpaper() {
+    const id = accountId;
+    if (!id) return;
+    const revision = ++wallpaperRevision;
+    await deleteWallpaper(id);
+    if (revision === wallpaperRevision) applyWallpaperObjectUrl(undefined);
+  }
   const [workspace, setWorkspace] = createSignal<Workspace>("Chat");
   const [personalState, setPersonalState] = createSignal<PersonalWorkspace>();
   const [syncView, setSyncView] = createSignal<SyncView>({ status: "local", conflicts: [] });
@@ -257,6 +334,18 @@ export function App() {
 
   onSettled(() => {
     const wide = window.matchMedia(detailsBreakpoint);
+    const schemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const updateSystemScheme = () => setSystemDark(schemeQuery.matches);
+    const updateNightOnWake = () => {
+      if (document.visibilityState === "visible") {
+        setNightClock(Date.now());
+        scheduleNightCheck();
+      }
+    };
+    updateSystemScheme();
+    schemeQuery.addEventListener("change", updateSystemScheme);
+    document.addEventListener("visibilitychange", updateNightOnWake);
+    scheduleNightCheck();
     const updateWorkspaceWidth = () => {
       setWideWorkspace(wide.matches);
       if (wide.matches) setCompactDetails(false);
@@ -316,6 +405,11 @@ export function App() {
       workspaceSync?.stop();
       workspaceJournal?.close();
       wide.removeEventListener("change", updateWorkspaceWidth);
+      schemeQuery.removeEventListener("change", updateSystemScheme);
+      document.removeEventListener("visibilitychange", updateNightOnWake);
+      if (nightTimer !== undefined) window.clearTimeout(nightTimer);
+      wallpaperRevision += 1;
+      applyWallpaperObjectUrl(undefined);
       clearInterval(indexTimer);
       window.removeEventListener("hashchange", handleHash);
       window.removeEventListener("online", handleOnline);
@@ -669,6 +763,9 @@ export function App() {
     setFolders([]);
     setFolderCounts({});
     setFolderAppearance({ ...defaultFolderAppearance });
+    updateAppearance({ ...defaultAppearance });
+    wallpaperRevision += 1;
+    applyWallpaperObjectUrl(undefined);
     setFolderId(allChats);
     setFolderPicker(false);
     setIndexView({ kind: "checking" });
@@ -738,6 +835,8 @@ export function App() {
           setPreferences(readPreferences(id));
           setFolderAppearance(readFolderAppearance(id));
           setFolderCounts({});
+          updateAppearance(readAppearance(id));
+          void loadAccountWallpaper(id);
           indexing?.stop();
           const client = telegram;
           if (client) indexing = new FolderIndex(client, id, (pending, error) => {
@@ -1518,7 +1617,11 @@ export function App() {
   }
 
   return (
-    <div class={{ shell: true, "shell--workspace": auth() === "ready" }}>
+    <div
+      class={{ shell: true, "shell--workspace": auth() === "ready" }}
+      style={auth() === "ready" ? shellThemeStyle() : undefined}
+      data-chat-list-style={appearance().chatListStyle}
+    >
       <Show when={auth() === "ready"}><header class="topbar" inert={!!accountPage()}>
         <div class="brand">
           <button class="brand-mark" type="button" aria-label="Open menu" onClick={() => setAccountPage("Menu")}>
@@ -1621,6 +1724,8 @@ export function App() {
             {(page) => <AccountMenu client={telegram!} account={account()} page={page()} preferences={preferences()}
               connection={connection()} update={setPreferences} busy={loginBusy()}
               folderAppearance={folderAppearance()} updateFolderAppearance={updateFolderAppearance}
+              appearance={appearance()} updateAppearance={updateAppearance}
+              wallpaperUrl={wallpaperUrl()} saveWallpaper={persistWallpaper} removeWallpaper={clearAccountWallpaper}
               telegramFolders={folders()} personalFolders={personalFolders()}
               personalFolderActions={personalFolderActions}
               close={() => setAccountPage(undefined)}
@@ -1905,7 +2010,10 @@ export function App() {
 
                 <div class="conversation-body">
                   <div class="conversation-content" inert={Boolean(findMode())}>
-                    <div class="message-scroll" ref={(element) => { scrollPane = element; }}
+                    <div
+                      class={{ "message-scroll": true, "message-scroll--wallpaper": Boolean(wallpaperUrl()) }}
+                      style={wallpaperUrl() ? { "--chat-wallpaper": `url("${wallpaperUrl()}")` } : undefined}
+                      ref={(element) => { scrollPane = element; }}
                       role="region" aria-label="Message history" tabindex={0}>
                       <div class="message-list">
                         <Show when={jumped()}>
@@ -1940,8 +2048,13 @@ export function App() {
                               <Show when={index() === 0 || day() !== messageDay(messages()[index() - 1]?.timestamp ?? 0)}>
                                 <div class="day-label"><span>{day()}</span></div>
                               </Show>
-                              <article id={`message-${message().id}`} tabindex={-1}
-                                class={{ message: true, "message--outgoing": message().outgoing, "message--jumped": jumped() === message().id }}
+                                <article id={`message-${message().id}`} tabindex={-1}
+                                class={{
+                                  message: true,
+                                  "message--outgoing": message().outgoing,
+                                  "message--jumped": jumped() === message().id,
+                                  "message--flat": chat().kind === "Channel" ? !appearance().bubblesInChannels : !appearance().bubblesInChats,
+                                }}
                                 ref={postRef}>
                                 <Show when={chat().kind === "Group" && !message().outgoing && message().sender}>
                                   {(sender) => <span class="avatar avatar--sender" aria-hidden="true">{initials(sender())}</span>}

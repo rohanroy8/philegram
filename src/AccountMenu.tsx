@@ -14,6 +14,8 @@ import {
 } from "./telegram";
 import { Avatar } from "./InlineImage";
 import { FolderSettings, type PersonalFolderActions } from "./FolderSettings";
+import { ThemeSettings } from "./ThemeSettings";
+import type { AppearanceSettings } from "./appearance";
 import type { Folder, FolderAppearance } from "./inbox";
 import type { PersonalFolder } from "./workspaces";
 
@@ -71,6 +73,11 @@ export function AccountMenu(props: {
   update(preferences: Preferences): void;
   folderAppearance: FolderAppearance;
   updateFolderAppearance(next: FolderAppearance): void;
+  appearance: AppearanceSettings;
+  updateAppearance(next: AppearanceSettings): void;
+  wallpaperUrl?: string;
+  saveWallpaper(file: File): Promise<void>;
+  removeWallpaper(): Promise<void>;
   telegramFolders: readonly Folder[];
   personalFolders: readonly PersonalFolder[];
   personalFolderActions: PersonalFolderActions;
@@ -78,7 +85,7 @@ export function AccountMenu(props: {
   signOut(): void;
   busy: boolean;
 }) {
-  type Page = AccountPage | "Edit Profile" | "General Settings" | "Chat Folders" | "Data and Storage" | "Notifications" | "Privacy and Security" | "Devices" | "Log Out";
+  type Page = AccountPage | "Edit Profile" | "General Settings" | "Themes and Chats" | "Chat Folders" | "Data and Storage" | "Notifications" | "Privacy and Security" | "Devices" | "Log Out";
   const [stack, setStack] = createSignal<Page[]>([]);
   const page = () => stack().at(-1) ?? props.page;
   const [storageError, setStorageError] = createSignal(false);
@@ -244,6 +251,7 @@ export function AccountMenu(props: {
             {row("Devices", "M3 5h17v12H3zM8 21h8m-4-4v4")}
             {row("Data and Storage", "M12 3v9h9A9 9 0 1 1 12 3M15 3v6h6a8 8 0 0 0-6-6")}
             {row("Privacy and Security", "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3")}
+            {row("Themes and Chats", "M12 3a9 9 0 0 0 0 18h1.5a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h6a3 3 0 0 0 3-3 7 7 0 0 0-9-7z")}
             {row("Chat Folders", "M3 7h6l2 2h10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")}
             {row("General Settings", "M4 5h16v12H9l-5 4zM8 9h8M8 13h5")}
             {row("Notifications", "M5 16V10a7 7 0 0 1 14 0v6l2 2H3zM10 21h4")}
@@ -290,6 +298,16 @@ export function AccountMenu(props: {
           <Show when={storageError()}><p role="alert">Changes apply to this session only.</p></Show>
         </section>
         <StorageSection client={props.client} />
+      </Show>
+      <Show when={page() === "Themes and Chats"}>
+        <ThemeSettings
+          accountId={props.account.id}
+          appearance={props.appearance}
+          updateAppearance={props.updateAppearance}
+          wallpaperUrl={props.wallpaperUrl}
+          saveWallpaper={props.saveWallpaper}
+          removeWallpaper={props.removeWallpaper}
+        />
       </Show>
       <Show when={page() === "Chat Folders"}>
         <FolderSettings
