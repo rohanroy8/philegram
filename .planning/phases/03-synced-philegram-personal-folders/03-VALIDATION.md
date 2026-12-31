@@ -51,8 +51,8 @@ The commands run from the repository root. The behavior-specific tests named in 
 | 03-10-01 | 9 | D-12–19 | T-03-10 | Render localized folder management and sync conflict choices | `npm test && npm run check` | Passed locally |
 | 03-10-02 | 9 | D-12–19 | T-03-10 | Finish localizing Themes, Interface and adapter errors | `npm test && npm run check` | Passed locally |
 | 03-11-01 | 10 | D-18 | T-03-11 | Publish a complete Mandarin Chinese catalog and exercise language switching | `npm test && npm run check` | Passed locally |
-| 03-11-02 | 10 | D-18 | T-03-11 | Provide Hindi, Spanish, Modern Standard Arabic, French and Bengali | `npm test && npm run check` | Pending |
-| 03-11-03 | 10 | D-18 | T-03-11 | Provide Portuguese, Indonesian, Urdu and Russian | `npm test && npm run check` | Pending |
+| 03-11-02 | 10 | D-18 | T-03-11 | Provide Hindi, Spanish, Modern Standard Arabic, French and Bengali | `npm test && npm run check` | Passed locally |
+| 03-11-03 | 10 | D-18 | T-03-11 | Provide Portuguese, Indonesian, Urdu and Russian | `npm test && npm run check` | Passed locally |
 | 03-12-01 | 10 | D-18 | T-03-12 | Publish German and begin testing the second locale pack | `npm test && npm run check` | Pending |
 | 03-12-02 | 10 | D-18 | T-03-12 | Translate Japanese, Nigerian Pidgin, Egyptian Arabic and Marathi | `npm test && npm run check` | Pending |
 | 03-12-03 | 10 | D-18 | T-03-12 | Translate Vietnamese, Telugu, Swahili and Hausa and register the full pack | `npm test && npm run check` | Pending |
@@ -91,7 +91,7 @@ Before applying the design, verify that the approved `logo.png`, `ideas/2.1.webp
 
 Simplified Chinese passed key and placeholder parity. Chromium verified keyboard selection in the normal Language page, setting persistence after reload, translated workspace and theme controls, original chat names, and layout at 280 CSS pixels. The full suite passed 68 tests.
 
-Spanish also passed key and placeholder parity and the same local browser checks for locale selection, reload, translated UI and 280 CSS px layout. The other four catalogs in 03-11-02 are pending.
+All ten leading catalogs passed key and placeholder parity and real language selection in Chromium. Arabic and Urdu rendered right-to-left at 1280, 390 and 280 CSS pixels with the workspace switch at the physical top right. Dates and numbers use the selected locale. Live sign-in and linguistic acceptance remain pending on preview.
 
 ## Manual-Only Verifications
 
