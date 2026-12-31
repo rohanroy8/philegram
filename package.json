@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@solidjs/web": "^2.0.0",
+    "libphonenumber-js": "1.13.19",
     "openid-client": "6.9.1",
     "solid-js": "^2.0.0"
   },

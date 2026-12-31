@@ -12,6 +12,9 @@ import { AccountMenu, readPreferences, type AccountPage } from "./AccountMenu";
 import { Avatar, InlineImage, PhotoMessage } from "./InlineImage";
 import { ChatDetails, PersonalFolderNameForm } from "./ChatDetails";
 import { ChatFind, fileKinds, fileSize } from "./ChatFind";
+import { PhoneLoginField } from "./PhoneLoginField";
+import { normalizePhoneNumber, suggestedPhoneCountry } from "./phone-number";
+import type { CountryCode } from "./phone-number";
 import { chatDestination, hydratePersonalChats, personalChatIds, personalWorkspaceKey, PersonalWorkspaceRepository,
   workspaces, workspaceStorageKey, type FolderDestination, type PersonalFolder, type PersonalWorkspace,
   type TelegramFolder, type Workspace } from "./workspaces";
@@ -23,9 +26,10 @@ const config = {
   apiHash: import.meta.env.VITE_TELEGRAM_API_HASH?.trim() ?? "",
 };
 const configured = Number.isSafeInteger(config.apiId) && config.apiId > 0 && /^[a-f\d]{32}$/i.test(config.apiHash);
+const brandImage = `${import.meta.env.BASE_URL}philegram-mark.webp`;
 
 const loginFields = {
-  phone: { label: "Phone number", subtitle: "Sign in with your Telegram phone number", type: "tel", autocomplete: "tel", button: "Continue" },
+  phone: { label: "Phone number", subtitle: "Sign in with your Telegram phone number", type: "tel", autocomplete: "tel", button: "Continue with phone number" },
   code: { label: "Telegram code", subtitle: "Enter the verification code sent to your Telegram app", type: "text", autocomplete: "one-time-code", button: "Verify code" },
   password: { label: "Password", subtitle: "Enter your two-step verification password", type: "password", autocomplete: "current-password", button: "Sign in" },
   email: { label: "Email address", subtitle: "Enter your email address to verify your account", type: "email", autocomplete: "email", button: "Send email code" },
@@ -122,6 +126,7 @@ export function App() {
   const [authError, setAuthError] = createSignal("");
   const [loginBusy, setLoginBusy] = createSignal(false);
   const [phoneChange, setPhoneChange] = createSignal<"idle" | "editing" | "submitted">("idle");
+  const [phoneCountry, setPhoneCountry] = createSignal<CountryCode | undefined>(suggestedPhoneCountry(navigator.language));
   const [telegramChats, setTelegramChats] = createSignal<Chat[]>([]);
   const [personalRows, setPersonalRows] = createSignal<Chat[]>([]);
   const [unavailablePersonal, setUnavailablePersonal] = createSignal<string[]>([]);
@@ -664,8 +669,20 @@ export function App() {
     if (!client || loginBusy()) return;
     const field = (event.currentTarget as HTMLFormElement).elements.namedItem("credential") as HTMLInputElement;
     const step = loginStep();
-    const value = step === "password" ? field.value : field.value.trim();
+    let value = step === "password" ? field.value : field.value.trim();
     if (!value) return;
+    if (step === "phone") {
+      const parsed = normalizePhoneNumber(value, phoneCountry());
+      if (parsed.kind !== "ready") {
+        setAuthError(parsed.kind === "choose-country"
+          ? "Choose a country or enter the full international number."
+          : "Check the phone number and country code.");
+        field.focus();
+        return;
+      }
+      value = parsed.number;
+      if (parsed.country) setPhoneCountry(parsed.country);
+    }
     const replacingPhone = phoneChange() !== "idle";
     setAuthError("");
     setLoginBusy(true);
@@ -676,7 +693,10 @@ export function App() {
       field.value = "";
       if (replacingPhone) setPhoneChange("idle");
     } catch (error) {
-      if (client === telegram) setAuthError(errorText(error));
+      if (client === telegram) {
+        if (replacingPhone && phoneChange() === "submitted") setPhoneChange("editing");
+        setAuthError(errorText(error));
+      }
     } finally {
       if (client === telegram) setLoginBusy(false);
     }
@@ -1370,7 +1390,7 @@ export function App() {
       <Show when={auth() === "ready"}><header class="topbar" inert={!!accountPage()}>
         <div class="brand">
           <button class="brand-mark" type="button" aria-label="Open menu" onClick={() => setAccountPage("Menu")}>
-            <i /><i /><i />
+            <img src={brandImage} width="26" height="26" alt="" />
           </button>
           <span>Philegram</span>
         </div>
@@ -1385,7 +1405,11 @@ export function App() {
       </header></Show>
       <Show when={auth() === "ready"} fallback={
         <div class="signin-wrap"><main class="signin">
-          <div class="signin-head"><h1>{configured ? "Welcome back" : "Set up Telegram"}</h1><Show when={authField()}>{(field) => <p class="signin-subtitle">{field().subtitle}</p>}</Show></div>
+          <div class="signin-head">
+            <img class="signin-mark" src={brandImage} width="48" height="48" alt="" />
+            <h1>{configured ? "Welcome back" : "Set up Telegram"}</h1>
+            <Show when={authField()}>{(field) => <p class="signin-subtitle">{field().subtitle}</p>}</Show>
+          </div>
           <Show when={!configured}>
             <Show
               when={import.meta.env.DEV}
@@ -1408,18 +1432,26 @@ export function App() {
           <Show when={auth() === "closed"}><p>The Telegram session is closed.</p></Show>
           <Show when={authField()} keyed>
             {(field) => <form class="sign-in-form" onSubmit={(event) => { void submitLogin(event); }}>
-              <label for="credential">{field.label}</label>
-              <input id="credential" name="credential" type={field.type} autocomplete={field.autocomplete}
-                placeholder={loginStep() === "phone" ? "+1 555 0100" : undefined}
-                inputmode={loginStep() === "code" || loginStep() === "email-code" ? "numeric" : undefined}
-                required />
+              <Show when={loginStep() === "phone"} fallback={
+                <>
+                  <label for="credential">{field.label}</label>
+                  <input id="credential" name="credential" type={field.type} autocomplete={field.autocomplete}
+                    inputmode={loginStep() === "code" || loginStep() === "email-code" ? "numeric" : undefined}
+                    required />
+                </>
+              }>
+                <PhoneLoginField country={phoneCountry()} chooseCountry={(country) => {
+                  setPhoneCountry(country);
+                  setAuthError("");
+                }} editNumber={() => setAuthError("")} busy={loginBusy()} error={Boolean(authError())} />
+              </Show>
               <Show when={loginStep() === "password" && hint()}><p>Password hint: {hint()}</p></Show>
               <button class="send-button" type="submit" disabled={loginBusy()}>
                 {phoneChange() === "idle" ? field.button : "Send code"}
               </button>
             </form>}
           </Show>
-          <Show when={authError()}><p class="error-text" role="alert">{authError()}</p></Show>
+          <Show when={authError()}><p id="signin-error" class="error-text" role="alert">{authError()}</p></Show>
           <div class="sign-in-actions">
             <Show when={canChangePhone() && phoneChange() === "idle"}>
               <button class="text-action" type="button" disabled={loginBusy()} onClick={() => editPhoneNumber(true)}>
@@ -1457,7 +1489,7 @@ export function App() {
           <aside inert={!!accountPage() || detailsOverlay()} class="workspace-rail" aria-label="Workspace navigation">
             <div class="rail-brand">
               <button type="button" class="brand-mark" aria-label="Open menu" title="Menu"
-                onClick={() => setAccountPage("Menu")}><i /><i /><i /></button>
+                onClick={() => setAccountPage("Menu")}><img src={brandImage} width="26" height="26" alt="" /></button>
             </div>
             <nav class="rail-folders" aria-label={workspace() === "Chat" ? "Telegram folders" : "Personal folders"}>
               <For each={[{ id: allChats, name: "All Chats" }, ...workspaceFolders()]} keyed={(item) => item.id}>
