@@ -87,6 +87,12 @@ Before applying the design, verify that the approved `logo.png`, `ideas/2.1.webp
 | Research UI and environment | Phone metadata, Telegram folder adapter, existing Settings behaviors, locale roster, credentialed runtime | 03-04, 03-06 to 03-13 |
 | UI contract | Loading, errors, empty and populated states, responsive, keyboard and mixed-direction content | 03-01 to 03-10, 03-13 |
 
+## Local Locale Verification
+
+Simplified Chinese passed key and placeholder parity. Chromium verified keyboard selection in the normal Language page, setting persistence after reload, translated workspace and theme controls, original chat names, and layout at 280 CSS pixels. The full suite passed 68 tests.
+
+Spanish also passed key and placeholder parity and the same local browser checks for locale selection, reload, translated UI and 280 CSS px layout. The other four catalogs in 03-11-02 are pending.
+
 ## Manual-Only Verifications
 
 | Behavior | Coverage | Check |
@@ -96,7 +102,3 @@ Before applying the design, verify that the approved `logo.png`, `ideas/2.1.webp
 | Login and visual settings | D-07 through D-19 | Verify phone sign-in on preview, logo legibility, each exposed setting's effect and persistence, responsive layout and keyboard navigation, and long labels in a right-to-left locale. |
 
 **Approval** Pending until execution verifies the results.
-
-Simplified Chinese passed key and placeholder parity. Chromium verified keyboard selection in the normal Language page, setting persistence after reload, translated workspace and theme controls, original chat names, and layout at 280 CSS pixels. The full suite passed 68 tests.
-
-Spanish also passed key and placeholder parity and the same local browser checks for locale selection, reload, translated UI and 280 CSS px layout. The other four catalogs in 03-11-02 are pending.
