@@ -63,7 +63,7 @@ Plans:
 7. Capture reference screenshots of Telegram settings to identify useful settings and flows. Implement the selected settings in Philegram's own visual design.
 8. Identify and address usability issues in the client, then verify the updated flows on desktop and mobile.
 
-**Plans:** 5/13 plans executed
+**Plans:** 6/13 plans executed
 
 Plans:
 **Wave 1**
@@ -80,7 +80,7 @@ Plans:
 - [x] 03-05: Account-scoped folder sync, offline edits and conflict resolution
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 03-06: Settings navigation and both Chat Folder scopes
+- [x] 03-06: Settings navigation and both Chat Folder scopes
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 03-07: Themes, chat appearance and night modes
