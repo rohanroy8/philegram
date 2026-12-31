@@ -13,6 +13,9 @@ import { Avatar, InlineImage, PhotoMessage } from "./InlineImage";
 import { ChatDetails, PersonalFolderNameForm } from "./ChatDetails";
 import { ChatFind, fileKinds, fileSize } from "./ChatFind";
 import { PhoneLoginField } from "./PhoneLoginField";
+import { PersonalSync } from "./PersonalSync";
+import { IndexedWorkspaceJournal, WorkspaceSync, WorkspaceSyncTransport } from "./workspace-sync";
+import type { SyncView } from "./workspace-sync";
 import { normalizePhoneNumber, suggestedPhoneCountry } from "./phone-number";
 import type { CountryCode } from "./phone-number";
 import { chatDestination, hydratePersonalChats, personalChatIds, personalWorkspaceKey, PersonalWorkspaceRepository,
@@ -137,6 +140,7 @@ export function App() {
   const [folders, setFolders] = createSignal<Folder[]>([]);
   const [workspace, setWorkspace] = createSignal<Workspace>("Chat");
   const [personalState, setPersonalState] = createSignal<PersonalWorkspace>();
+  const [syncView, setSyncView] = createSignal<SyncView>({ status: "local", conflicts: [] });
   const personalFolders = () => personalState()?.folders ?? [];
   const personalChats = createMemo(() => {
     const state = personalState();
@@ -184,6 +188,8 @@ export function App() {
   let telegram: Telegram | undefined;
   let accountId = "";
   let repository: PersonalWorkspaceRepository | undefined;
+  let workspaceSync: WorkspaceSync | undefined;
+  let workspaceJournal: IndexedWorkspaceJournal | undefined;
   let workspaceRead = 0;
   let personalPage = 0;
   let chatFolderSelection = allChats;
@@ -275,17 +281,25 @@ export function App() {
       setOffline(false);
       syncConnectionNotice(connection(), false);
       void indexing?.drain();
+      if (auth() === "ready" && document.visibilityState === "visible") void workspaceSync?.sync();
     }
     function handleOffline() {
       setOffline(true);
       syncConnectionNotice(connection(), true);
+      if (auth() === "ready") void workspaceSync?.sync();
+    }
+    function refreshSyncOnFocus() {
+      if (!offline() && auth() === "ready" && document.visibilityState === "visible") void workspaceSync?.sync();
     }
     const indexTimer = window.setInterval(() => {
-      if (connection() === "Connected") handleOnline();
+      if (!navigator.onLine) return;
+      if (connection() === "Connected") void indexing?.drain();
+      refreshSyncOnFocus();
     }, 20000);
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    window.addEventListener("focus", refreshSyncOnFocus);
     window.addEventListener("storage", handleStorage);
     document.addEventListener("keydown", focusSearch);
     document.addEventListener("pointerdown", dismissPicker);
@@ -296,11 +310,14 @@ export function App() {
       clearTimeout(startupTimer);
       telegram?.close();
       indexing?.stop();
+      workspaceSync?.stop();
+      workspaceJournal?.close();
       wide.removeEventListener("change", updateWorkspaceWidth);
       clearInterval(indexTimer);
       window.removeEventListener("hashchange", handleHash);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("focus", refreshSyncOnFocus);
       window.removeEventListener("storage", handleStorage);
       if (connectionTimer !== undefined) window.clearTimeout(connectionTimer);
       visibility?.disconnect();
@@ -374,6 +391,11 @@ export function App() {
   }
 
   function resetWorkspaces() {
+    workspaceSync?.stop();
+    workspaceJournal?.close();
+    workspaceSync = undefined;
+    workspaceJournal = undefined;
+    setSyncView({ status: "local", conflicts: [] });
     repository = undefined;
     workspaceRead += 1;
     chatLoad += 1;
@@ -406,13 +428,25 @@ export function App() {
     }
     if (!repository) {
       const client = telegram;
+      const syncAccount = accountId;
+      const journal = new IndexedWorkspaceJournal(syncAccount, storage);
+      const sync = new WorkspaceSync(new WorkspaceSyncTransport(syncAccount), journal, (view, state) => {
+        if (workspaceSync !== sync || telegram !== client || accountId !== syncAccount || auth() !== "ready") return;
+        const wasSynced = syncView().status === "synced";
+        setSyncView(view);
+        if (state) publishPersonalState(state);
+        if (!wasSynced && view.status === "synced" && workspace() === "Personal") void refreshIndex();
+      }, () => !offline());
+      workspaceSync = sync;
+      workspaceJournal = journal;
+      journal.onChange(() => { void sync.refreshLocal().catch(() => {}); });
       const next = new PersonalWorkspaceRepository(storage, accountId, async (key, action) => {
         const write = () => {
           if (repository !== next || telegram !== client) throw new Error("The Telegram session changed.");
           return action();
         };
         return navigator.locks ? navigator.locks.request(key, write) : write();
-      });
+      }, sync);
       repository = next;
     }
     const current = repository;
@@ -433,6 +467,33 @@ export function App() {
     } catch {
       if (isCurrent()) setWorkspaceLoadError(true);
     }
+  }
+
+  function openFolderSync() {
+    const sync = workspaceSync;
+    if (!sync || auth() !== "ready") return;
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get("sync");
+    if (result) {
+      url.searchParams.delete("sync");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    void sync.discover(result ?? undefined).catch(() => {});
+  }
+
+  async function confirmFolderSync() {
+    const sync = workspaceSync;
+    if (!sync || auth() !== "ready") return;
+    const url = await sync.confirm();
+    if (url && sync === workspaceSync && auth() === "ready") window.location.assign(url);
+  }
+
+  function folderDestinationName(destination: FolderDestination) {
+    if (destination.kind === "chat") return "Chat";
+    if (destination.kind === "personal-folder") {
+      return personalFolders().find(({ id }) => id === destination.folderId)?.name ?? "Personal · All Chats";
+    }
+    return "Personal · All Chats";
   }
 
   function publishPersonalState(state: PersonalWorkspace) {
@@ -596,6 +657,7 @@ export function App() {
               if (attempt !== signInAttempt) return;
               void followHash();
               void indexing?.drain();
+              openFolderSync();
             });
           }
           if (step === "starting" || step === "closed") {
@@ -626,6 +688,14 @@ export function App() {
             if (telegram !== client || accountId !== id || auth() !== "ready") return;
             setIndexPending(pending);
             setIndexError(error);
+          }, () => {
+            const sync = workspaceSync;
+            if (!sync?.verified || sync.transport.account !== id || offline()) return;
+            return {
+              index: (folder) => sync.transport.index(folder, sync.signal),
+              reserve: (folder, token, previous) => sync.transport.reserve(folder, token, previous, sync.signal),
+              complete: (folder, token, channel) => sync.transport.complete(folder, token, channel, sync.signal),
+            };
           });
           setIndexBusy(undefined);
           setIndexPending(0);
@@ -703,11 +773,15 @@ export function App() {
   }
 
   async function signOut() {
-    if (!telegram || loginBusy()) return;
+    const client = telegram;
+    const sync = workspaceSync;
+    if (!client || loginBusy()) return;
     setLoginBusy(true);
     try {
-      await telegram.signOut();
-      indexing?.stop();
+      await sync?.signOut().catch(() => {});
+      if (telegram !== client) return;
+      await client.signOut();
+      if (telegram === client) indexing?.stop();
     } catch (error) {
       setListError(errorText(error));
     } finally {
@@ -1539,6 +1613,11 @@ export function App() {
                 </Show>
               </div>
               <Show when={workspace() === "Personal"}>
+                <PersonalSync view={syncView()} chatName={(id) =>
+                  [...personalRows(), ...telegramChats()].find((item) => item.id === id)?.title ?? `Chat ${id}`}
+                  destinationName={folderDestinationName} confirm={() => { void confirmFolderSync(); }}
+                  retry={() => { void workspaceSync?.sync(); }}
+                  resolve={async (id, choice) => { await workspaceSync?.resolve(id, choice); }} />
                 <div class="personal-folder-actions">
                   <div class="personal-folder-controls">
                     <button id="personal-create-folder" class="text-action" type="button" disabled={movePending()}

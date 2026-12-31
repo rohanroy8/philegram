@@ -21,6 +21,13 @@ interface IndexSetup {
   channel?: string;
 }
 
+export interface IndexCoordination {
+  index(folder: string): Promise<string | null>;
+  reserve(folder: string, token: string, previous: string | null): Promise<
+    { kind: "reserved"; recoverOnly: boolean } | { kind: "existing"; channel: string | null } | { kind: "busy" }>;
+  complete(folder: string, token: string, channel: string): Promise<void>;
+}
+
 const indexTitle = "Philegram index";
 const pageSize = 12;
 const prefix = "philegram.index.";
@@ -124,7 +131,8 @@ export class FolderIndex {
   private readonly recognized = new Set<string>();
 
   constructor(private readonly client: Telegram, private readonly account: string,
-    private readonly status: (pending: number, error: string) => void) {}
+    private readonly status: (pending: number, error: string) => void,
+    private readonly coordination?: () => IndexCoordination | undefined) {}
 
   stop() { this.stopped = true; }
 
@@ -178,14 +186,18 @@ export class FolderIndex {
       if (attempt && (!attempt.channel || saved !== attempt.channel)) {
         throw new Error("Index setup is unfinished. Retry to continue.");
       }
-      const channel = saved ?? await this.client.indexChannelNamed(`${folder.name} · Index`, folderBinding(id));
+      const coordinator = this.coordination?.();
+      const shared = await coordinator?.index(folder.id).catch(() => null);
+      this.assertActive();
+      const channel = shared ?? saved ?? await this.client.indexChannelNamed(`${folder.name} · Index`, folderBinding(id));
       this.assertActive();
       if (!channel) return;
       this.recognized.add(channel);
       await this.client.ensurePrivateIndexChannel(channel, folderBinding(id));
       const pinned = await this.client.pinnedMessage(channel);
       this.assertActive();
-      if (!saved) saveSetup(key, channel);
+      if (saved && channel !== saved) saveSetup(`${key}.previous.${saved}`, saved);
+      if (channel !== saved) saveSetup(key, channel);
       if (!pinned || !isIndexRoot(pinned)) throw new Error("The pinned index needs to be restored.");
       return channel;
     });
@@ -218,6 +230,35 @@ export class FolderIndex {
         if (!channel && action === "retry") return;
       }
       this.assertActive();
+      const coordinator = this.coordination?.();
+      const reservationKey = `${key}.reservation`;
+      let reservation: string | undefined;
+      if (coordinator) {
+        reservation = readStorage(reservationKey) ?? crypto.randomUUID();
+        saveSetup(reservationKey, reservation);
+        const claim = await coordinator.reserve(folder.id, reservation, (attempt?.previous ?? previous) || null);
+        this.assertActive();
+        if (claim.kind === "busy") throw new Error("Another device is preparing this folder’s index. Retry in a moment.");
+        if (claim.kind === "existing") {
+          if (!claim.channel) throw new Error("The folder index changed. Retry to check for the index.");
+          const shared = claim.channel;
+          this.recognized.add(shared);
+          await destinationLock(`${prefix}channel.${shared}`, () => this.root(shared, folderBinding(id)));
+          this.assertActive();
+          if (saved && saved !== shared) saveSetup(`${key}.previous.${saved}`, saved);
+          if (attempt?.channel && attempt.channel !== shared) saveSetup(`${key}.previous.${attempt.channel}`, attempt.channel);
+          saveSetup(key, shared);
+          removeStorage(`${key}.setup`);
+          removeStorage(reservationKey);
+          return shared;
+        }
+        if (claim.recoverOnly && (!channel || channel === previous)) {
+          if (previous) throw new Error("Check the replacement channels in Telegram, then retry the unfinished setup from its original device.");
+          channel = await this.client.indexChannelNamed(title, folderBinding(id));
+          if (!channel) throw new Error("Check the index channels in Telegram, then retry to recover the unfinished setup.");
+        }
+      }
+      this.assertActive();
       if (!channel) {
         attempt = { description: `${indexDescription(id)}\nSetup ${crypto.randomUUID()}`, previous };
         saveSetup(`${key}.setup`, JSON.stringify(attempt));
@@ -236,11 +277,14 @@ export class FolderIndex {
       await destinationLock(`${prefix}channel.${channel}`, () => this.root(channel,
         description ? (value) => value === description : folderBinding(id)));
       this.assertActive();
+      if (coordinator && reservation) await coordinator.complete(folder.id, reservation, channel);
+      this.assertActive();
       if (attempt?.previous) saveSetup(`${key}.previous.${attempt.previous}`, attempt.previous);
       if (attempt || !saved) saveSetup(key, channel);
       if (attempt) {
         removeStorage(`${key}.setup`);
       }
+      if (reservation) removeStorage(reservationKey);
       return channel;
     });
   }

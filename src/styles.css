@@ -139,6 +139,14 @@ h1, h2, h3, p { margin: 0; }
 .personal-folder-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .personal-folder-controls > span { color: var(--muted); font-size: .875rem; }
 .personal-folder-controls button, .personal-manage-folder summary { min-height: 44px; }
+.personal-sync { display: grid; gap: 8px; min-width: 0; }
+.personal-sync p { margin: 0; color: var(--muted); font-size: .875rem; }
+.personal-sync-conflicts { max-height: 240px; overflow: auto; }
+.personal-sync-conflict fieldset { margin: 0; padding: 8px; border: 1px solid var(--line); min-width: 0; }
+.personal-sync-conflict legend { max-width: 100%; font-size: .875rem; overflow-wrap: anywhere; }
+.personal-sync-conflict label { display: flex; gap: 8px; align-items: center; min-height: 44px; }
+.personal-sync-conflict label strong { display: block; overflow-wrap: anywhere; }
+.personal-sync-conflict button { min-height: 44px; }
 .personal-manage-folder summary { display: list-item; align-content: center; cursor: pointer; }
 .personal-folder-form label { display: grid; gap: 4px; }
 .personal-folder-form input {

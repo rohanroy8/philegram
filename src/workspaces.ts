@@ -9,11 +9,11 @@ export function workspaceStorageKey(accountId: string) {
   return `philegram.workspace.${accountId}`;
 }
 
-function isChatId(value: unknown): value is string {
+export function isChatId(value: unknown): value is string {
   return typeof value === "string" && /^-?[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 }
 
-export function readPersonalChats(storage: WorkspaceStorage, accountId: string): ReadonlySet<string> {
+export function readPersonalChats(storage: Pick<Storage, "getItem">, accountId: string): ReadonlySet<string> {
   const record = storage.getItem(workspaceStorageKey(accountId));
   if (record === null) return new Set();
   const ids: unknown = JSON.parse(record);
@@ -72,9 +72,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export function isPersonalFolderId(value: unknown): value is string {
+  return typeof value === "string" && /^personal-(?:[a-f0-9-]{36}|legacy-[1-9]\d*)$/.test(value);
+}
+
 function isPersonalFolder(value: unknown): value is PersonalFolder {
   return isRecord(value) && value.kind === "personal" && typeof value.id === "string" &&
-    /^personal-(?:[a-f0-9-]{36}|legacy-[1-9]\d*)$/.test(value.id) && typeof value.name === "string" &&
+    isPersonalFolderId(value.id) && typeof value.name === "string" && value.name.length <= 80 &&
     Boolean(value.name.trim()) && (value.legacyTelegramFolderId === undefined || isChatId(value.legacyTelegramFolderId));
 }
 
@@ -83,7 +87,21 @@ function isDestination(value: unknown, folders: readonly PersonalFolder[]): valu
     (value.kind === "personal-folder" && folders.some(({ id }) => id === value.folderId)));
 }
 
-function readWorkspace(storage: WorkspaceStorage, accountId: string): PersonalWorkspace {
+export function emptyPersonalWorkspace(): PersonalWorkspace {
+  return { version: 1, folders: [], assignments: {}, importedLegacyFolderIds: [] };
+}
+
+export function isPersonalWorkspace(record: unknown): record is PersonalWorkspace {
+  if (!isRecord(record) || record.version !== 1 || !Array.isArray(record.folders) ||
+    !record.folders.every(isPersonalFolder) || !Array.isArray(record.importedLegacyFolderIds) ||
+    !record.importedLegacyFolderIds.every(isChatId) || !isRecord(record.assignments)) return false;
+  const folders = new Set(record.folders.map(({ id }) => id));
+  return folders.size === record.folders.length && Object.entries(record.assignments).every(([id, value]) =>
+    isChatId(id) && isRecord(value) && (value.kind === "chat" || value.kind === "personal-all" ||
+      (value.kind === "personal-folder" && typeof value.folderId === "string" && folders.has(value.folderId))));
+}
+
+export function readWorkspace(storage: Pick<Storage, "getItem">, accountId: string): PersonalWorkspace {
   const raw = storage.getItem(personalWorkspaceKey(accountId));
   if (raw === null) {
     const assignments: PersonalWorkspace["assignments"] = {};
@@ -91,13 +109,7 @@ function readWorkspace(storage: WorkspaceStorage, accountId: string): PersonalWo
     return { version: 1, folders: [], assignments, importedLegacyFolderIds: [] };
   }
   const record: unknown = JSON.parse(raw);
-  if (isRecord(record) && record.version === 1 && Array.isArray(record.folders) &&
-    record.folders.every(isPersonalFolder) && new Set(record.folders.map(({ id }) => id)).size === record.folders.length &&
-    Array.isArray(record.importedLegacyFolderIds) && record.importedLegacyFolderIds.every(isChatId) &&
-    isRecord(record.assignments) && Object.entries(record.assignments)
-      .every(([id, destination]) => isChatId(id) && isDestination(destination, record.folders as PersonalFolder[]))) {
-    return record as unknown as PersonalWorkspace;
-  }
+  if (isPersonalWorkspace(record)) return record;
   throw new Error("Invalid Personal folders.");
 }
 
@@ -113,9 +125,11 @@ export function personalChatIds(state: PersonalWorkspace, folderId?: string) {
 
 export class PersonalWorkspaceRepository {
   constructor(private readonly storage: WorkspaceStorage, readonly accountId: string,
-    private readonly lock?: WorkspaceLock) {}
+    private readonly lock?: WorkspaceLock,
+    private readonly transactions?: WorkspaceTransactions) {}
 
   private async update<T>(change: (state: PersonalWorkspace) => T) {
+    if (this.transactions) return this.transactions.updateWorkspace(change);
     const key = personalWorkspaceKey(this.accountId);
     const operation = () => {
       const state = readWorkspace(this.storage, this.accountId);
@@ -185,6 +199,10 @@ export class PersonalWorkspaceRepository {
       for (const chatId of personalChatIds(state, id)) state.assignments[chatId] = { kind: "personal-all" };
     });
   }
+}
+
+export interface WorkspaceTransactions {
+  updateWorkspace<T>(change: (state: PersonalWorkspace) => T): Promise<{ state: PersonalWorkspace; value: T }>;
 }
 
 export async function hydratePersonalChats(ids: readonly string[], client: { chat(id: string): Promise<Chat> },
