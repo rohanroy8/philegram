@@ -1,6 +1,7 @@
-import type { Catalog } from "./en";
+import { chatActionText, type Catalog } from "./en";
 
 export default {
+  ...chatActionText,
   language: "Language",
   languageDescription: "Choose di language wey Philegram go use.",
   languageLoadError: "We no fit load dis language. Try again.",

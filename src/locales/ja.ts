@@ -1,6 +1,7 @@
-import type { Catalog } from "./en";
+import { chatActionText, type Catalog } from "./en";
 
 export default {
+  ...chatActionText,
   language: "言語",
   languageDescription: "Philegram の表示言語を選択します。",
   languageLoadError: "この言語を読み込めませんでした。もう一度お試しください。",

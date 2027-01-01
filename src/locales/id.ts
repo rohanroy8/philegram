@@ -1,6 +1,7 @@
-import type { Catalog } from "./en";
+import { chatActionText, type Catalog } from "./en";
 
 export default {
+  ...chatActionText,
   language: "Bahasa",
   languageDescription: "Pilih bahasa antarmuka Philegram.",
   languageLoadError: "Bahasa ini tidak dapat dimuat. Coba lagi.",

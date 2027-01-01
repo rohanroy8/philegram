@@ -21,6 +21,7 @@ import { chatKindLabel, chatTime, fileKindLabel, fileSize, folderLabel, messageD
 import { readPreferences, shouldSendOnEnter } from "./interface-preferences";
 import { AnimationMessage, Avatar, InlineImage, PhotoMessage } from "./InlineImage";
 import { ChatDetails, PersonalFolderNameForm } from "./ChatDetails";
+import { ChatActionDialog, ChatActionMenu, ChatPreview, CreateConversation, type ChatAction, type ChatMenuAnchor } from "./ChatActions";
 import { ChatFind, fileKinds } from "./ChatFind";
 import { PhoneLoginField } from "./PhoneLoginField";
 import { PersonalSync } from "./PersonalSync";
@@ -69,11 +70,51 @@ function ChatRow(props: {
   client: Telegram;
   active: boolean;
   showPreview: boolean;
+  selected?: boolean;
   open: () => void;
+  actions: (anchor: ChatMenuAnchor) => void;
 }) {
+  let press: { x: number; y: number; id: number; timer: ReturnType<typeof setTimeout> } | undefined;
+  let longPressed = false;
+  function cancelPress() {
+    clearTimeout(press?.timer);
+    press = undefined;
+  }
+  onCleanup(cancelPress);
+
   return (
-    <li class={{ "chat-row": true, "chat-row--active": props.active }}>
-      <button id={`chat-row-${props.chat.id}`} class="chat-row-main" type="button" onClick={props.open}
+    <li class={{ "chat-row": true, "chat-row--active": props.active, "chat-row--selected": props.selected }}>
+      <button id={`chat-row-${props.chat.id}`} class="chat-row-main" type="button" aria-pressed={props.selected === undefined ? undefined : props.selected ? "true" : "false"}
+        onClick={(event) => {
+          if (longPressed && event.detail > 0) { longPressed = false; return; }
+          props.open();
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          cancelPress();
+          if (!longPressed) props.actions({ x: event.clientX, y: event.clientY, trigger: event.currentTarget });
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+          event.preventDefault();
+          const rect = event.currentTarget.getBoundingClientRect();
+          props.actions({ x: rect.left + 12, y: rect.bottom, trigger: event.currentTarget });
+        }}
+        onPointerDown={(event) => {
+          longPressed = false;
+          if (!event.isPrimary || event.button !== 0 || event.pointerType === "mouse") return;
+          const { clientX: x, clientY: y, pointerId: id, currentTarget: trigger } = event;
+          cancelPress();
+          press = { x, y, id, timer: setTimeout(() => {
+            press = undefined;
+            longPressed = true;
+            props.actions({ x, y, trigger });
+          }, 525) };
+        }}
+        onPointerMove={(event) => {
+          if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) cancelPress();
+        }}
+        onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerLeave={cancelPress}
         aria-current={props.active ? "true" : undefined}>
         <ChatAvatar chat={props.chat} client={props.client} />
         <span class="chat-row-info">
@@ -86,6 +127,9 @@ function ChatRow(props: {
           </time>
           <Show when={props.chat.unread > 0}>
             <span class="unread" aria-label={t("countUnread", { count: uiLanguage().formatNumber(props.chat.unread) })}>{uiLanguage().formatNumber(props.chat.unread)}</span>
+          </Show>
+          <Show when={!props.chat.unread && props.chat.markedUnread}>
+            <span class="chat-marked-unread"><span class="sr-only">{t("chatMarkedUnread")}</span></span>
           </Show>
         </span>
       </button>
@@ -150,6 +194,13 @@ export function App() {
   const [moreChats, setMoreChats] = createSignal(true);
   const [listError, setListError] = createSignal("");
   const [chatLoadError, setChatLoadError] = createSignal("");
+  const [chatMenu, setChatMenu] = createSignal<{ chat: Chat; anchor: ChatMenuAnchor }>();
+  const [chatPopup, setChatPopup] = createSignal<{ chat: Chat; kind: "preview" | "folders" }>();
+  const [creationOpen, setCreationOpen] = createSignal(false);
+  const [selection, setSelection] = createSignal<ReadonlyMap<string, Chat>>(new Map());
+  const [chatActionBusy, setChatActionBusy] = createSignal(false);
+  const [addableFolders, setAddableFolders] = createSignal<ReadonlySet<string>>();
+  const [chatActionError, setChatActionError] = createSignal("");
   const [folders, setFolders] = createSignal<Folder[]>([]);
   const [folderCounts, setFolderCounts] = createSignal<Record<string, FolderUnreadCounts>>({});
   const [folderAppearance, setFolderAppearance] = createSignal<FolderAppearance>({ ...defaultFolderAppearance });
@@ -526,6 +577,12 @@ export function App() {
   }
 
   function resetWorkspaces() {
+    setChatMenu(undefined);
+    setChatPopup(undefined);
+    setCreationOpen(false);
+    setSelection(new Map());
+    setChatActionBusy(false);
+    setChatActionError("");
     workspaceSync?.stop();
     workspaceJournal?.close();
     workspaceSync = undefined;
@@ -703,6 +760,136 @@ export function App() {
       saved = true;
       if (unchanged) showMove(destination);
     }, () => setMoveError(id)).then(() => saved);
+  }
+
+  function selectChat(chat: Chat) {
+    setSelection((current) => {
+      const next = new Map(current);
+      if (!next.delete(chat.id)) next.set(chat.id, chat);
+      return next;
+    });
+  }
+
+  async function runChatAction(chat: Chat, operation: (client: Telegram) => Promise<unknown>, done?: () => void) {
+    const client = telegram;
+    if (!client || chatActionBusy()) return;
+    const owner = accountId;
+    const isCurrent = () => client === telegram && accountId === owner && auth() === "ready";
+    setChatActionBusy(true);
+    setChatActionError("");
+    try {
+      await operation(client);
+      if (isCurrent()) done?.();
+    } catch (error) {
+      if (isCurrent()) setChatActionError(t("chatActionFailed", { name: isolateText(chat.title), error: errorText(error) }));
+    } finally {
+      if (isCurrent()) setChatActionBusy(false);
+    }
+  }
+
+  async function openChatFolders(chat: Chat) {
+    const client = telegram;
+    if (!client) return;
+    const popup = { chat, kind: "folders" } as const;
+    setChatActionError("");
+    setAddableFolders(undefined);
+    setChatPopup(popup);
+    try {
+      const choices = await client.foldersForChat(chat.id);
+      if (chatPopup() === popup) setAddableFolders(choices);
+    } catch (error) {
+      if (chatPopup() === popup) {
+        setAddableFolders(new Set<string>());
+        setChatActionError(errorText(error));
+      }
+    }
+  }
+
+  function addChatToPersonalFolder(chat: Chat, folder: PersonalFolder) {
+    if (!moveDestination(chat.id)) return;
+    const popup = chatPopup();
+    setChatActionError("");
+    void savePersonal((current) => current.move(chat.id, { kind: "personal-folder", folderId: folder.id }), () => {
+      if (chatPopup() === popup) setChatPopup(undefined);
+    }, (error) => {
+      if (chatPopup() === popup) setChatActionError(error);
+    });
+  }
+
+  function chatActions(chat: Chat): ChatAction[] {
+    const list = workspace() === "Chat" ? folderId() : undefined;
+    const state = telegram!.chatActions(chat.id, list);
+    return [
+      { label: "openInNewTab", run: () => {
+        const url = new URL(location.href);
+        url.hash = "chat=" + chat.id;
+        window.open(url.href, "_blank", "noopener");
+      } },
+      { label: "previewChat", run: () => setChatPopup({ chat, kind: "preview" }) },
+      { label: "selectChat", run: () => selectChat(chat) },
+      { label: state.unread ? "markChatRead" : "markChatUnread",
+        run: () => { void runChatAction(chat, (client) => client.markChat(chat.id, !state.unread)); } },
+      { label: "addChatToFolder", run: () => { void openChatFolders(chat); } },
+      ...(state.canPin ? [{
+        label: state.pinned ? "unpinChat" as const : "pinChat" as const,
+        run: () => { void runChatAction(chat, (client) => client.pinChat(chat.id, list, !state.pinned)); },
+      }] : []),
+      ...(state.canMute ? [{
+        label: state.muted ? "unmuteChat" as const : "muteChat" as const,
+        run: () => { void runChatAction(chat, (client) => client.muteChat(chat.id, !state.muted)); },
+      }] : []),
+      { label: state.archived ? "unarchiveChat" : "archive",
+        run: () => { void runChatAction(chat, (client) => client.addChatToList(chat.id, state.archived ? allChats : archiveChats)); } },
+      ...(state.canClear ? [{
+        label: "clearChatHistory" as const, danger: true,
+        run: () => {
+          if (!window.confirm(t("clearChatHistoryPrompt", { name: isolateText(chat.title) }))) return;
+          void runChatAction(chat, (client) => client.clearHistory(chat.id), () => {
+            if (activeId() === chat.id) void openChat(chat, undefined, true);
+          });
+        },
+      }] : []),
+      ...(state.canDelete ? [{
+        label: "deleteChatForEveryone" as const, danger: true,
+        run: () => {
+          if (!window.confirm(t("deleteChatPrompt", { name: isolateText(chat.title) }))) return;
+          void runChatAction(chat, (client) => client.deleteChat(chat.id), () => {
+            if (activeId() === chat.id) closeConversation();
+            const destination = moveDestination(chat.id);
+            if (destination && destination.kind !== "chat") {
+              void savePersonal((current) => current.move(chat.id, { kind: "chat" }), () => {}, setChatActionError);
+            }
+          });
+        },
+      }] : []),
+    ];
+  }
+
+  async function archiveSelection() {
+    const client = telegram;
+    const owner = accountId;
+    const selected = [...selection().values()];
+    if (!client || !selected.length) return;
+    const isCurrent = () => client === telegram && owner === accountId && auth() === "ready";
+    const folder = folderId() === archiveChats ? allChats : archiveChats;
+    const operation = async () => {
+      const failed: string[] = [];
+      for (const chat of selected) {
+        if (!isCurrent()) return;
+        try {
+          const archived = client.chatActions(chat.id).archived;
+          if (archived !== (folder === archiveChats)) await client.addChatToList(chat.id, folder);
+          if (!isCurrent()) return;
+          setSelection((current) => {
+            const next = new Map(current);
+            next.delete(chat.id);
+            return next;
+          });
+        } catch { failed.push(chat.title); }
+      }
+      if (failed.length) throw new Error(failed.join(", "));
+    };
+    await runChatAction(selected[0]!, operation);
   }
 
   function savePersonalFolder(name: string, chatId?: string) {
@@ -971,6 +1158,10 @@ export function App() {
 
   function switchFolder(id: string, remember = true, view = workspace(), keepConversation = false, workspaceChanged = false) {
     const changed = folderId() !== id || workspaceChanged;
+    if (changed) {
+      setChatMenu(undefined);
+      setSelection(new Map());
+    }
     setFolderId(id);
     setFolderPicker(false);
     if (changed) {
@@ -1119,13 +1310,13 @@ export function App() {
     }
   }
 
-  async function openById(id: string, message: string, returnTo?: IndexReturn) {
+  async function openById(id: string, message?: string, returnTo?: IndexReturn) {
     const client = telegram;
     const request = ++linkNavigation;
     if (!client) return;
     try {
       const chat = await client.chat(id);
-      if (returnTo) await client.message(id, message);
+      if (returnTo && message) await client.message(id, message);
       if (request !== linkNavigation || client !== telegram || auth() !== "ready") return;
       const state = personalState();
       const indexFolder = indexing?.channels().has(id)
@@ -1138,8 +1329,8 @@ export function App() {
       } else if (state) {
         switchWorkspace("Chat");
       }
-      if (returnTo) history.pushState(null, "", originalUrl(id, message));
-      await openChat(chat, { message }, false, { folder: indexFolder, returnTo });
+      if (returnTo && message) history.pushState(null, "", originalUrl(id, message));
+      await openChat(chat, message ? { message } : undefined, false, { folder: indexFolder, returnTo });
     } catch (error) {
       if (request !== linkNavigation || client !== telegram) return;
       if (returnTo) setConversationError(t("couldnTOpenTheOriginalPostOpenOriginal"));
@@ -1151,8 +1342,14 @@ export function App() {
   }
 
   async function followHash() {
+    if (auth() !== "ready") return;
+    const chat = /^#chat=(-?[1-9]\d*)$/.exec(location.hash)?.[1];
+    if (chat && Number.isSafeInteger(Number(chat))) {
+      await openById(chat);
+      return;
+    }
     const target = originalTarget(location.hash);
-    if (!target || auth() !== "ready") return;
+    if (!target) return;
     await openById(target.chat, target.message);
   }
 
@@ -1785,40 +1982,46 @@ export function App() {
           </aside>
           <aside inert={!!accountPage() || detailsOverlay()} class="sidebar" aria-label={workspace() === "Chat" ? t("chatWorkspaceConversations") : t("personalWorkspaceConversations")}>
             <header class="sidebar-heading">
-              <div class="folder-switcher" ref={(element) => { folderSwitcher = element; }}
-                onFocusOut={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFolderPicker(false);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== "Escape" || !folderPicker()) return;
-                  event.preventDefault();
-                  setFolderPicker(false);
-                  folderTrigger?.focus();
-                }}>
-                <h1>
-                  <button class="folder-trigger" type="button" aria-expanded={folderPicker() ? "true" : "false"}
-                    aria-controls="folder-options" ref={(element) => { folderTrigger = element; }}
-                    onClick={() => setFolderPicker(!folderPicker())}>
-                    <bdi>{folder() ? folderLabel(folder()!) : t("allChats")}</bdi>
-                    <span class={{ icon: true, "icon--chevron": true, "icon--open": folderPicker() }} aria-hidden="true" />
-                  </button>
-                </h1>
-                <Show when={folderPicker()}>
-                  <ul id="folder-options" class="folder-options" aria-label={workspace() === "Chat" ? t("telegramFolders") : t("personalFolders")}>
-                    <For each={[{ id: allChats, name: "All Chats" }, ...workspaceFolders()]} keyed={(item) => item.id}>
-                      {(item) => <li><button type="button" aria-current={item().id === folderId() ? "true" : undefined}
-                        onClick={() => {
-                          switchFolder(item().id);
-                          folderTrigger?.focus();
-                        }}>
-                        <span>{folderLabel(item())}</span>
-                        <Show when={folderBadge(item().id) !== undefined}>
-                          <span class="folder-option-badge">{folderBadge(item().id)}</span>
-                        </Show>
-                      </button></li>}
-                    </For>
-                  </ul>
-                </Show>
+              <div class="sidebar-chat-tools">
+                <div class="folder-switcher" ref={(element) => { folderSwitcher = element; }}
+                  onFocusOut={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFolderPicker(false);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape" || !folderPicker()) return;
+                    event.preventDefault();
+                    setFolderPicker(false);
+                    folderTrigger?.focus();
+                  }}>
+                  <h1>
+                    <button class="folder-trigger" type="button" aria-expanded={folderPicker() ? "true" : "false"}
+                      aria-controls="folder-options" ref={(element) => { folderTrigger = element; }}
+                      onClick={() => setFolderPicker(!folderPicker())}>
+                      <bdi>{folder() ? folderLabel(folder()!) : t("allChats")}</bdi>
+                      <span class={{ icon: true, "icon--chevron": true, "icon--open": folderPicker() }} aria-hidden="true" />
+                    </button>
+                  </h1>
+                  <Show when={folderPicker()}>
+                    <ul id="folder-options" class="folder-options" aria-label={workspace() === "Chat" ? t("telegramFolders") : t("personalFolders")}>
+                      <For each={[{ id: allChats, name: "All Chats" }, ...workspaceFolders()]} keyed={(item) => item.id}>
+                        {(item) => <li><button type="button" aria-current={item().id === folderId() ? "true" : undefined}
+                          onClick={() => {
+                            switchFolder(item().id);
+                            folderTrigger?.focus();
+                          }}>
+                          <span>{folderLabel(item())}</span>
+                          <Show when={folderBadge(item().id) !== undefined}>
+                            <span class="folder-option-badge">{folderBadge(item().id)}</span>
+                          </Show>
+                        </button></li>}
+                      </For>
+                    </ul>
+                  </Show>
+                </div>
+                <button class="chat-create-button" type="button" aria-label={t("createConversation")}
+                  title={t("createConversation")} aria-haspopup="dialog" onClick={() => setCreationOpen(true)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L20 8l-4-4L4 16Zm10-10 4 4m-2-6 1-1a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3l-1 1" /></svg>
+                </button>
               </div>
               <Show when={workspace() === "Personal"}>
                 <div class="personal-folder-actions">
@@ -1922,10 +2125,28 @@ export function App() {
             </header>
 
             <div class="sidebar-scroll">
+              <Show when={selection().size > 0}>
+                <div class="chat-selection">
+                  <span role="status">{t("countSelectedChats", { count: uiLanguage().formatNumber(selection().size) })}</span>
+                  <button class="text-action" type="button" disabled={chatActionBusy()} onClick={() => { void archiveSelection(); }}>
+                    {t(folderId() === archiveChats ? "unarchiveChat" : "archiveSelectedChats")}
+                  </button>
+                  <button class="text-action" type="button" disabled={chatActionBusy()}
+                    onClick={() => setSelection(new Map())}>{t("deselectChats")}</button>
+                </div>
+              </Show>
+              <Show when={chatActionError() && chatPopup()?.kind !== "folders"}>
+                <p class="list-empty error-text" role="alert">{chatActionError()}</p>
+              </Show>
               <ul class="chat-list">
                 <For each={matchingChats()} keyed={(chat) => chat.id}>
                   {(chat) => <ChatRow client={telegram!} chat={chat()} active={activeId() === chat().id} showPreview={preferences().chatPreviews}
-                    open={() => { void openChat(chat()); }} />}
+                    selected={selection().size ? selection().has(chat().id) : undefined}
+                    actions={(anchor) => { if (!chatActionBusy()) setChatMenu({ chat: chat(), anchor }); }}
+                    open={() => {
+                      if (selection().size) { if (!chatActionBusy()) selectChat(chat()); }
+                      else void openChat(chat());
+                    }} />}
                 </For>
               </ul>
               <Show when={workspaceLoadError()}>
@@ -1985,6 +2206,56 @@ export function App() {
               </div>
             </Show>
           </aside>
+
+          <Show when={chatMenu()} keyed>
+            {(menu) => <ChatActionMenu chat={menu.chat} anchor={menu.anchor} actions={chatActions(menu.chat)}
+              close={() => { if (chatMenu() === menu) setChatMenu(undefined); }} />}
+          </Show>
+          <Show when={chatPopup()} keyed>
+            {(popup) => <Show when={popup.kind === "folders"} fallback={
+              <ChatPreview chat={popup.chat} client={telegram!} close={() => setChatPopup(undefined)}
+                open={() => { setChatPopup(undefined); void openChat(popup.chat); }} />
+            }>
+              <ChatActionDialog title={t("addChatToFolder")} busy={chatActionBusy() || movePending()} close={() => {
+                setChatPopup(undefined);
+                setChatActionError("");
+              }}>
+                <div class="chat-action-choices">
+                  <strong>{t("telegramChatFolders")}</strong>
+                  <Show when={!addableFolders()}><p role="status">{t("loading")}</p></Show>
+                  <For each={folders().filter(({ id }) => addableFolders()?.has(id))} keyed={(item) => item.id}>
+                    {(item) => <button type="button" disabled={chatActionBusy()} onClick={() => {
+                      void runChatAction(popup.chat, (client) => client.addChatToList(popup.chat.id, item().id),
+                        () => setChatPopup(undefined));
+                    }}><bdi>{folderLabel(item())}</bdi></button>}
+                  </For>
+                  <Show when={addableFolders() && !folders().some(({ id }) => addableFolders()?.has(id)) && !chatActionError()}>
+                    <p>{t("noAvailableChatFolders")}</p>
+                  </Show>
+                  <Show when={moveDestination(popup.chat.id) && personalFolders().length}>
+                    <strong>{t("personalFolders")}</strong>
+                    <For each={personalFolders()} keyed={(item) => item.id}>
+                      {(item) => <button type="button" disabled={movePending()}
+                        onClick={() => addChatToPersonalFolder(popup.chat, item())}><bdi>{item().name}</bdi></button>}
+                    </For>
+                  </Show>
+                  <Show when={chatActionError()}><p class="error-text" role="alert">{chatActionError()}</p></Show>
+                </div>
+              </ChatActionDialog>
+            </Show>}
+          </Show>
+          <Show when={creationOpen()}>
+            <CreateConversation client={telegram!} close={() => setCreationOpen(false)} created={(id, missedMembers) => {
+              setCreationOpen(false);
+              if (workspace() !== "Chat") switchWorkspace("Chat", allChats);
+              else switchFolder(allChats);
+              if (missedMembers) {
+                setWorkspaceStatus(t("groupMembersNotAdded"));
+                setChatActionError(t("groupMembersNotAdded"));
+              }
+              void openById(id);
+            }} />
+          </Show>
 
           <section class="conversation" aria-label={t("conversation")} inert={detailsOverlay()} onKeyDown={(event) => {
             if (event.key === "Escape" && findMode()) {

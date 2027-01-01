@@ -1,6 +1,7 @@
-import type { Catalog } from "./en";
+import { chatActionText, type Catalog } from "./en";
 
 export default {
+  ...chatActionText,
   language: "اللغة",
   languageDescription: "اختر لغة واجهة Philegram.",
   languageLoadError: "تعذّر تحميل هذه اللغة. حاول مرة أخرى.",

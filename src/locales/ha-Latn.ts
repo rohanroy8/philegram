@@ -1,6 +1,7 @@
-import type { Catalog } from "./en";
+import { chatActionText, type Catalog } from "./en";
 
 export default {
+  ...chatActionText,
   language: "Harshe",
   languageDescription: "Zaɓi harshen Philegram.",
   languageLoadError: "An kasa loda wannan harshen. Sake gwadawa.",

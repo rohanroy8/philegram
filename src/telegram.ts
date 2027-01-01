@@ -78,7 +78,8 @@ type TdMessage = TdObject & {
   can_be_saved?: boolean;
   sending_state?: (TdObject & { error?: TdError }) | null;
 };
-type TdPosition = { list: TdList; order: string };
+type TdPosition = { list: TdList; order: string; is_pinned?: boolean };
+type TdChatNotifications = TdObject & { mute_for: number; use_default_mute_for: boolean };
 type TdChat = TdObject & {
   id: number;
   title: string;
@@ -89,6 +90,10 @@ type TdChat = TdObject & {
   permissions?: { can_send_basic_messages: boolean };
   positions: TdPosition[];
   unread_count: number;
+  is_marked_as_unread?: boolean;
+  notification_settings?: TdChatNotifications;
+  can_be_deleted_only_for_self?: boolean;
+  can_be_deleted_for_all_users?: boolean;
 };
 type TdUser = TdObject & { id: number; first_name: string; last_name: string;
   phone_number?: string; usernames?: { active_usernames?: string[]; editable_username?: string }; profile_photo?: TdChatPhoto };
@@ -149,6 +154,8 @@ type TdUpdate = TdObject & {
   positions?: TdPosition[];
   position?: TdPosition;
   unread_count?: number;
+  is_marked_as_unread?: boolean;
+  notification_settings?: TdChatNotifications;
   has_protected_content?: boolean;
   permissions?: TdChat["permissions"];
   message_id?: number;
@@ -919,6 +926,89 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
     return this.formatChat(chat);
   }
 
+  chatActions(id: string, folder?: string) {
+    const chat = this.chatCache.get(Number(id));
+    const archived = chat?.positions.some(({ list }) => sameList(list, chatList(archiveChats))) ?? false;
+    const list = chatList(folder ?? (archived ? archiveChats : allChats));
+    const position = chat?.positions.find((position) => sameList(position.list, list));
+    return {
+      archived, pinned: position?.is_pinned ?? false, canPin: Boolean(position),
+      unread: Boolean(chat?.unread_count || chat?.is_marked_as_unread),
+      muted: Boolean(chat?.notification_settings?.mute_for), canMute: Boolean(chat?.notification_settings),
+      canClear: Boolean(chat?.can_be_deleted_only_for_self),
+      canDelete: Boolean(chat?.can_be_deleted_for_all_users),
+    };
+  }
+
+  async markChat(id: string, unread: boolean) {
+    const chat = this.chatCache.get(Number(id));
+    if (!unread && chat?.last_message && chat.unread_count > 0) {
+      await this.send({ "@type": "viewMessages", chat_id: Number(id),
+        message_ids: [chat.last_message.id], force_read: true });
+    }
+    await this.send({ "@type": "toggleChatIsMarkedAsUnread", chat_id: Number(id), is_marked_as_unread: unread });
+  }
+
+  async pinChat(id: string, folder: string | undefined, pinned: boolean) {
+    const list = chatList(folder ?? (this.chatActions(id).archived ? archiveChats : allChats));
+    await this.send({ "@type": "toggleChatIsPinned", chat_id: Number(id), chat_list: list, is_pinned: pinned });
+  }
+
+  async muteChat(id: string, muted: boolean) {
+    const settings = this.chatCache.get(Number(id))?.notification_settings;
+    if (!settings) throw new InterfaceError("telegramDidNotCompleteTheRequest");
+    await this.send({ "@type": "setChatNotificationSettings", chat_id: Number(id),
+      notification_settings: { ...settings, use_default_mute_for: false, mute_for: muted ? 2147483647 : 0 } });
+  }
+
+  async addChatToList(id: string, folder: string) {
+    await this.send({ "@type": "addChatToList", chat_id: Number(id), chat_list: chatList(folder) });
+  }
+
+  async foldersForChat(id: string) {
+    const { chat_lists } = await this.send<TdObject & { chat_lists: TdList[] }>({
+      "@type": "getChatListsToAddChat", chat_id: Number(id),
+    });
+    return new Set(chat_lists.filter((list) => list["@type"] === "chatListFolder").map((list) => String(list.chat_folder_id)));
+  }
+
+  async clearHistory(id: string) {
+    await this.send({ "@type": "deleteChatHistory", chat_id: Number(id), remove_from_chat_list: false, revoke: false });
+  }
+
+  async deleteChat(id: string) {
+    await this.send({ "@type": "deleteChat", chat_id: Number(id) });
+  }
+
+  async searchContacts(query: string) {
+    const { user_ids } = await this.send<TdObject & { user_ids: number[] }>({
+      "@type": "searchContacts", query, limit: 30,
+    });
+    const users = await Promise.all(user_ids.filter((id) => id !== this.ownId).map(async (id) =>
+      this.users.get(id) ?? this.send<TdUser>({ "@type": "getUser", user_id: id })));
+    return users.map((user) => ({ id: user.id, name: displayName(user) || String(user.id) }));
+  }
+
+  async createGroup(title: string, members: readonly number[]) {
+    const result = await this.send<TdObject & {
+      chat_id?: number;
+      id?: number;
+      failed_to_add_members?: { missed_members?: unknown[] };
+    }>({
+      "@type": "createNewBasicGroupChat", title, user_ids: members, message_auto_delete_time: 0,
+    });
+    const id = result.chat_id ?? result.id;
+    if (!id) throw new InterfaceError("telegramDidNotCompleteTheRequest");
+    return { id: String(id), missedMembers: result.failed_to_add_members?.missed_members?.length ?? 0 };
+  }
+
+  async createChannel(title: string, description: string) {
+    const chat = await this.send<TdChat>({ "@type": "createNewSupergroupChat", title, description, is_channel: true });
+    this.chatCache.set(chat.id, chat);
+    this.emitChats();
+    return String(chat.id);
+  }
+
   async openChat(id: string) {
     await this.send({ "@type": "openChat", chat_id: Number(id) });
   }
@@ -1026,9 +1116,7 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
   }
 
   async indexChannel(title: string, description: string) {
-    const chat = await this.send<TdChat>({ "@type": "createNewSupergroupChat", title, description, is_channel: true });
-    this.chatCache.set(chat.id, chat);
-    return String(chat.id);
+    return this.createChannel(title, description);
   }
 
   async indexChannelNamed(title: string, matchesDescription: (description: string) => boolean) {
@@ -1242,7 +1330,8 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
       const old = previous.get(row.id);
       return old && old.title === row.title && old.avatarId === row.avatarId && old.avatar === row.avatar &&
         old.kind === row.kind && old.preview === row.preview &&
-        old.timestamp === row.timestamp && old.unread === row.unread && old.writable === row.writable ? old : row;
+        old.timestamp === row.timestamp && old.unread === row.unread && old.markedUnread === row.markedUnread &&
+        old.writable === row.writable ? old : row;
     });
     if (force || chats.length !== this.renderedChats.length || chats.some((chat, index) => chat !== this.renderedChats[index])) {
       this.renderedChats = chats;
@@ -1255,7 +1344,7 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
     return {
       id: String(chat.id), title: stripEmoji( chat.title || "") || "Untitled chat", ...avatarPhoto(chat.photo), kind: kindOf(chat),
       preview: chat.last_message ? describeContent(chat.last_message.content) : "",
-      timestamp: (chat.last_message?.date ?? 0) * 1000, unread: chat.unread_count,
+      timestamp: (chat.last_message?.date ?? 0) * 1000, unread: chat.unread_count, markedUnread: chat.is_marked_as_unread,
       writable: chat.type.is_channel ? status?.["@type"] === "chatMemberStatusCreator" ||
         status?.rights?.can_post_messages === true : chat.permissions?.can_send_basic_messages !== false,
     };
@@ -1404,6 +1493,12 @@ async notificationDetail(kind: NotificationScope): Promise<NotificationDetail> {
         break;
       case "updateChatReadInbox":
         if (update.unread_count !== undefined) chat.unread_count = update.unread_count;
+        break;
+      case "updateChatIsMarkedAsUnread":
+        chat.is_marked_as_unread = update.is_marked_as_unread;
+        break;
+      case "updateChatNotificationSettings":
+        chat.notification_settings = update.notification_settings;
         break;
       case "updateChatLastMessage":
         chat.last_message = update.last_message;

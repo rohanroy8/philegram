@@ -1,6 +1,7 @@
-import type { Catalog } from "./en";
+import { chatActionText, type Catalog } from "./en";
 
 export default {
+  ...chatActionText,
   language: "Ngôn ngữ",
   languageDescription: "Chọn ngôn ngữ cho Philegram.",
   languageLoadError: "Không tải được ngôn ngữ này. Hãy thử lại.",

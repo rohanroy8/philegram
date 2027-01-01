@@ -102,6 +102,7 @@ export interface Chat extends AvatarPhoto {
   preview: string;
   timestamp: number;
   unread: number;
+  markedUnread?: boolean;
   writable: boolean;
 }
 

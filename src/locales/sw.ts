@@ -1,6 +1,7 @@
-import type { Catalog } from "./en";
+import { chatActionText, type Catalog } from "./en";
 
 export default {
+  ...chatActionText,
   language: "Lugha",
   languageDescription: "Chagua lugha ya Philegram.",
   languageLoadError: "Imeshindikana kupakia lugha hii. Jaribu tena.",

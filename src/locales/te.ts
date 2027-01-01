@@ -1,6 +1,7 @@
-import type { Catalog } from "./en";
+import { chatActionText, type Catalog } from "./en";
 
 export default {
+  ...chatActionText,
   language: "భాష",
   languageDescription: "Philegram భాషను ఎంచుకోండి.",
   languageLoadError: "ఈ భాషను లోడ్ చేయలేకపోయాము. మళ్లీ ప్రయత్నించండి.",
