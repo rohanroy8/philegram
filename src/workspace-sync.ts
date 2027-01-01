@@ -199,7 +199,7 @@ type IndexReservation =
   | { kind: "busy" };
 
 export class WorkspaceSyncTransport {
-  constructor(readonly account: string, private readonly fetcher: typeof fetch = fetch) {}
+  constructor(readonly account: string, private readonly fetcher: typeof fetch = (...args) => fetch(...args)) {}
 
   private async request(path: string, signal?: AbortSignal, body?: object): Promise<unknown> {
     const response = await this.fetcher("/api/sync/" + path, {

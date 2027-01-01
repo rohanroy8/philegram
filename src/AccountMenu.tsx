@@ -1,4 +1,5 @@
 import { For, Show, createSignal, onSettled } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import {
   errorText,
   type Account,
@@ -59,6 +60,7 @@ const pageLabels = {
   "Interface": "interface",
   "Language": "language",
   "Chat Folders": "chatFolders",
+  "Personal Folder Sync": "personalFolderSync",
   "General Settings": "generalSettings",
   "Notifications": "notifications",
   "Log Out": "logOut",
@@ -83,11 +85,12 @@ export function AccountMenu(props: {
   telegramFolders: readonly Folder[];
   personalFolders: readonly PersonalFolder[];
   personalFolderActions: PersonalFolderActions;
+  personalFolderSync: JSX.Element;
   close(): void;
   signOut(): void;
   busy: boolean;
 }) {
-  type Page = AccountPage | "Edit Profile" | "General Settings" | "Themes and Chats" | "Interface" | "Language" | "Chat Folders" | "Data and Storage" | "Notifications" | "Privacy and Security" | "Devices" | "Log Out";
+  type Page = AccountPage | "Edit Profile" | "General Settings" | "Themes and Chats" | "Interface" | "Language" | "Chat Folders" | "Personal Folder Sync" | "Data and Storage" | "Notifications" | "Privacy and Security" | "Devices" | "Log Out";
   const [stack, setStack] = createSignal<Page[]>([]);
   const page = () => stack().at(-1) ?? props.page;
   const [storageError, setStorageError] = createSignal(false);
@@ -257,6 +260,7 @@ export function AccountMenu(props: {
             {row("Interface", "M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-6 1v4")}
             {row("Language", "M3 5h12m-6-2v2m-4 3c1 4 4 7 8 9m0-12c-1 6-5 10-10 12m10 4 5-11 5 11m-8-4h6")}
             {row("Chat Folders", "M3 7h6l2 2h10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")}
+            {row("Personal Folder Sync", "M20 7v5h-5M4 17v-5h5M6 8a7 7 0 0 1 12-2l2 6M4 12l2 6a7 7 0 0 0 12-2")}
             {row("General Settings", "M4 5h16v12H9l-5 4zM8 9h8M8 13h5")}
             {row("Notifications", "M5 16V10a7 7 0 0 1 14 0v6l2 2H3zM10 21h4")}
             {row("Log Out", "M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5")}
@@ -328,6 +332,9 @@ export function AccountMenu(props: {
           personalFolders={props.personalFolders}
           personalActions={props.personalFolderActions}
         />
+      </Show>
+      <Show when={page() === "Personal Folder Sync"}>
+        <div class="account-group">{props.personalFolderSync}</div>
       </Show>
       <Show when={page() === "Privacy and Security"}><Privacy client={props.client} /></Show>
       <Show when={page() === "Notifications"}>

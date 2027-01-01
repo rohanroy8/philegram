@@ -1748,6 +1748,11 @@ export function App() {
               wallpaperUrl={wallpaperUrl()} saveWallpaper={persistWallpaper} removeWallpaper={clearAccountWallpaper}
               telegramFolders={folders()} personalFolders={personalFolders()}
               personalFolderActions={personalFolderActions}
+              personalFolderSync={<PersonalSync view={syncView()} chatName={(id) =>
+                [...personalRows(), ...telegramChats()].find((item) => item.id === id)?.title ?? t("chatId", { id })}
+                destinationName={folderDestinationName} confirm={() => { void confirmFolderSync(); }}
+                retry={() => { void workspaceSync?.sync(); }}
+                resolve={async (id, choice) => { await workspaceSync?.resolve(id, choice); }} />}
               close={() => setAccountPage(undefined)}
               signOut={() => { setAccountPage(undefined); void signOut(); }} />}
           </Show>
@@ -1816,11 +1821,6 @@ export function App() {
                 </Show>
               </div>
               <Show when={workspace() === "Personal"}>
-                <PersonalSync view={syncView()} chatName={(id) =>
-                  [...personalRows(), ...telegramChats()].find((item) => item.id === id)?.title ?? t("chatId", { id })}
-                  destinationName={folderDestinationName} confirm={() => { void confirmFolderSync(); }}
-                  retry={() => { void workspaceSync?.sync(); }}
-                  resolve={async (id, choice) => { await workspaceSync?.resolve(id, choice); }} />
                 <div class="personal-folder-actions">
                   <div class="personal-folder-controls">
                     <button id="personal-create-folder" class="text-action" type="button" disabled={movePending()}
